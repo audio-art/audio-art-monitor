@@ -36,9 +36,14 @@ def get(url, binary=False):
 
 
 def extract_tgz(data, dest):
+    """Descomprime .tar.gz o .zip (Windows)."""
     dest.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
-        t.extractall(dest)
+    if data[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            z.extractall(dest)
+    else:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+            t.extractall(dest)
     kids = [p for p in dest.iterdir()]
     return kids[0] if len(kids) == 1 and kids[0].is_dir() else dest
 
@@ -47,7 +52,8 @@ def fetch_prometheus(os_, arch, out, version):
     print("Prometheus", version or "(última)", flush=True)
     rel = json.loads(get("https://api.github.com/repos/prometheus/prometheus/releases/" +
                          ("tags/v" + version if version else "latest")))
-    asset = next(a for a in rel["assets"] if a["name"].endswith(".%s-%s.tar.gz" % (os_, arch)))
+    ext = ".zip" if os_ == "windows" else ".tar.gz"
+    asset = next(a for a in rel["assets"] if a["name"].endswith(".%s-%s%s" % (os_, arch, ext)))
     tmp = out / "_prom"
     root = extract_tgz(get(asset["browser_download_url"], True), tmp)
     dest = out / "prometheus"
@@ -68,12 +74,13 @@ def grafana_urls(os_, arch, version):
     if not version:
         rel = json.loads(get("https://api.github.com/repos/grafana/grafana/releases/latest"))
         version = rel["tag_name"].lstrip("v")
+    ext = ".zip" if os_ == "windows" else ".tar.gz"
     cands = []
     try:
         info = json.loads(get("https://grafana.com/api/grafana/versions/%s" % version))
         for p in info.get("packages", []):
             u = p.get("url", "")
-            if ("_%s_%s.tar.gz" % (os_, arch) in u or ".%s-%s.tar.gz" % (os_, arch) in u) and "enterprise" not in u:
+            if ("_%s_%s%s" % (os_, arch, ext) in u or ".%s-%s%s" % (os_, arch, ext) in u) and "enterprise" not in u:
                 cands.append(u)
     except Exception as e:  # noqa
         print("  API de grafana.com sin respuesta:", e, flush=True)
@@ -81,14 +88,14 @@ def grafana_urls(os_, arch, version):
         rel = json.loads(get("https://api.github.com/repos/grafana/grafana/releases/tags/v%s" % version))
         for m in re.finditer(r"https://dl\.grafana\.com/[^\s)\"']+", rel.get("body", "")):
             u = m.group(0)
-            if "_%s_%s.tar.gz" % (os_, arch) in u and "enterprise" not in u:
+            if "_%s_%s%s" % (os_, arch, ext) in u and "enterprise" not in u:
                 cands.append(u)
         for a in rel.get("assets", []):
-            if a["name"].endswith("_%s_%s.tar.gz" % (os_, arch)) and "enterprise" not in a["name"]:
+            if a["name"].endswith("_%s_%s%s" % (os_, arch, ext)) and "enterprise" not in a["name"]:
                 cands.append(a["browser_download_url"])
     except Exception as e:  # noqa
         print("  release de GitHub sin respuesta:", e, flush=True)
-    cands.append("https://dl.grafana.com/oss/release/grafana-%s.%s-%s.tar.gz" % (version, os_, arch))
+    cands.append("https://dl.grafana.com/oss/release/grafana-%s.%s-%s%s" % (version, os_, arch, ext))
     return version, list(dict.fromkeys(cands))
 
 

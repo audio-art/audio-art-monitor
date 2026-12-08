@@ -53,8 +53,9 @@ SERVICE_TYPES = [
 ]
 CHAN_SERVICE = "_netaudio-chan._udp.local."
 
-PING_TIME_RE = re.compile(r"time[=<]([\d.]+)\s*ms")
+PING_TIME_RE = re.compile(r"(?:time|tiempo|temps|Zeit|tempo)[=<]\s*([\d.,]+)\s*m", re.I)
 IS_MAC = platform.system() == "Darwin"
+IS_WIN = platform.system() == "Windows"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_JSON = os.path.join(HERE, "last_netaudio.json")
 
@@ -248,7 +249,9 @@ class Listener(ServiceListener):
 # ----------------------------------------------------------------- ping
 
 def ping(ip, timeout_ms):
-    if IS_MAC:
+    if IS_WIN:
+        cmd = ["ping", "-n", "1", "-w", str(timeout_ms), ip]                  # Windows: ms
+    elif IS_MAC:
         cmd = ["ping", "-c", "1", "-W", str(timeout_ms), ip]                  # macOS: ms
     else:
         cmd = ["ping", "-c", "1", "-W", str(max(1, timeout_ms // 1000)), ip]  # Linux: s
@@ -258,7 +261,7 @@ def ping(ip, timeout_ms):
         return 0, None
     m = PING_TIME_RE.search(out.stdout)
     if out.returncode == 0 and m:
-        return 1, float(m.group(1)) / 1000.0
+        return 1, float(m.group(1).replace(",", ".")) / 1000.0
     return 0, None
 
 
@@ -672,7 +675,10 @@ class DanteCollector:
 
 def find_netaudio(user_cmd):
     if user_cmd:
-        return shlex.split(os.path.expanduser(user_cmd))
+        p = os.path.expanduser(user_cmd)
+        if os.path.isfile(p):          # ruta completa (también en Windows, con barras invertidas)
+            return [p]
+        return shlex.split(p)
     for c in ("netaudio", os.path.expanduser("~/.local/bin/netaudio")):
         p = shutil.which(c) or (c if os.path.isfile(c) and os.access(c, os.X_OK) else None)
         if p:

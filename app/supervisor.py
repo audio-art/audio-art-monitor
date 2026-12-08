@@ -116,7 +116,9 @@ class Proc:
             kw["start_new_session"] = True
         try:
             self.p = subprocess.Popen(cmd, stdout=self.logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                      env={**os.environ, **(env or {})}, cwd=str(self.sup.data), **kw)
+                                      env={**os.environ, **(env or {}),
+                                           "AAM_LOG_FILE": str(self.sup.logs / (self.name + ".log"))},
+                                      cwd=str(self.sup.data), **kw)
         except OSError as e:
             self.state, self.detail = "error", str(e)
             log.error("%s: %s", self.name, e)

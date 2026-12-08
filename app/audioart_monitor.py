@@ -24,8 +24,27 @@ for sub in ("dante", "ravenna/exporter", "wireless/exporter", "app"):
         sys.path.insert(0, p)
 
 
+def hide_consoles_on_windows():
+    """En Windows, que ping/netaudio/powershell lanzados desde la app no abran ventanas de consola."""
+    if not sys.platform.startswith("win"):
+        return
+    import subprocess
+    orig = subprocess.Popen.__init__
+
+    def init(self, *a, **kw):
+        kw["creationflags"] = kw.get("creationflags", 0) | 0x08000000  # CREATE_NO_WINDOW
+        orig(self, *a, **kw)
+    subprocess.Popen.__init__ = init
+
+
 # ---------------------------------------------------------------- exportadores (procesos hijos)
 def run_component(name, argv):
+    hide_consoles_on_windows()
+    # En la app de Windows (sin consola) stdout/stderr no existen: se escriben en el registro del componente
+    if (sys.stdout is None or sys.stderr is None) and os.environ.get("AAM_LOG_FILE"):
+        f = open(os.environ["AAM_LOG_FILE"], "a", buffering=1, encoding="utf-8", errors="replace")
+        sys.stdout = sys.stdout or f
+        sys.stderr = sys.stderr or f
     if name == "dante":
         sys.argv = ["dante_exporter", *argv]
         import dante_exporter
@@ -216,6 +235,49 @@ def run_menubar(sup, quit_cb, control_url, grafana_url):
     MenuApp().run()
 
 
+# ---------------------------------------------------------------- bandeja del sistema (Windows)
+def run_tray(sup, quit_cb, control_url, grafana_url):
+    import pystray
+    from PIL import Image
+
+    icon_file = brand_file("icon_256.png") or brand_file("fav32.png")
+    image = Image.open(icon_file) if icon_file else Image.new("RGB", (64, 64), (100, 219, 26))
+
+    def status_text(_item=None):
+        comps = sup.status()["components"]
+        ok = sum(1 for c in comps if c["state"] == "funcionando")
+        return "● %d de %d funcionando" % (ok, len(comps))
+
+    def opener(url):
+        return lambda icon, item: webbrowser.open(url)
+
+    def salir(icon, item):
+        icon.visible = False
+        quit_cb(exit_process=False)
+        icon.stop()
+
+    items = [pystray.MenuItem("Abrir dashboards", opener(grafana_url + "/"), default=True)]
+    items += [pystray.MenuItem("   " + t, opener(grafana_url + u)) for t, u in DASHBOARDS[1:]]
+    items += [pystray.Menu.SEPARATOR,
+              pystray.MenuItem(status_text, None, enabled=False),
+              pystray.MenuItem("Estado de los monitores…", opener(control_url)),
+              pystray.MenuItem("Carpeta de registros", lambda icon, item: open_path(sup.logs)),
+              pystray.Menu.SEPARATOR,
+              pystray.MenuItem("Visitar www.audio-art.es", opener("https://www.audio-art.es")),
+              pystray.MenuItem("Salir de Audio Art Monitor", salir)]
+    icon = pystray.Icon("AudioArtMonitor", image, "Audio Art Monitor", pystray.Menu(*items))
+
+    def refresher():
+        while icon.visible or not sup.stopping:
+            time.sleep(3)
+            try:
+                icon.update_menu()
+            except Exception:  # noqa
+                pass
+    threading.Thread(target=refresher, daemon=True).start()
+    icon.run()
+
+
 # ---------------------------------------------------------------- principal
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--run":
@@ -226,6 +288,7 @@ def main():
     control_url = "http://localhost:%d/" % supervisor.PORTS["control"]
     grafana_url = "http://localhost:%d" % supervisor.PORTS["grafana"]
 
+    hide_consoles_on_windows()
     if supervisor.port_busy(supervisor.PORTS["control"]):
         # Ya está abierta: muestra el panel y sal.
         webbrowser.open(control_url)
@@ -260,6 +323,13 @@ def main():
             return
         except ImportError:
             logging.warning("rumps no disponible: sin icono en la barra de menús")
+    if not headless and sys.platform.startswith("win"):
+        try:
+            run_tray(sup, quit_cb, control_url, grafana_url)
+            quit_cb()
+            return
+        except ImportError:
+            logging.warning("pystray no disponible: sin icono en la bandeja")
     if not headless:
         webbrowser.open(control_url)
     while not done.is_set():

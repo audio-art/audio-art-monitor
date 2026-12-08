@@ -12,9 +12,10 @@ SKIP_PREFIXES = ("lo", "utun", "bridge", "awdl", "llw", "gif", "stf", "anpi", "v
                  "docker", "veth", "br-", "virbr", "tailscale", "zt")
 
 
-def _run(cmd):
+def _run(cmd, timeout=5):
+    kw = {"creationflags": 0x08000000} if sys.platform.startswith("win") else {}   # sin ventana de consola
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -72,11 +73,11 @@ def wired_ips(iface="auto", subnet=""):
 
 
 def _windows_ips(fixed):
-    """Fase Windows: pendiente de probar en un PC real."""
-    out = _run(["powershell", "-NoProfile", "-Command",
+    """Windows: adaptadores Ethernet (802.3) activos, sin Wi-Fi ni adaptadores virtuales."""
+    out = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
                 "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $a=Get-NetAdapter -InterfaceIndex "
                 "$_.InterfaceIndex -ErrorAction SilentlyContinue; if ($a -and $a.Status -eq 'Up' -and "
-                "$a.MediaType -eq '802.3') { $a.Name + '|' + $_.IPAddress } }"])
+                "$a.MediaType -eq '802.3' -and $a.Virtual -ne $true) { $a.Name + '|' + $_.IPAddress } }"], timeout=15)
     res = []
     for line in out.splitlines():
         if "|" in line:

@@ -73,37 +73,8 @@ cp "$R/grafana/LICENSE" "$R/licenses/grafana-LICENSE.txt" 2>/dev/null || true
 cp "$R/prometheus/LICENSE" "$R/licenses/prometheus-LICENSE.txt"
 cp "$B/runtime/versions.json" "$R/versions.json"
 
-echo "== Aligerando Grafana (mapas de depuración, tests, docs)"
-find "$R/grafana/public" -name "*.map" -delete
-find "$R/grafana-plugins" -name "*.map" -delete
-rm -rf "$R/grafana/public/test" "$R/grafana/docs" "$R/grafana/packaging" "$R/grafana/storybook" "$R/grafana/scripts"
-# data/ trae plugins: se quitan los que no usamos, pero se conserva el de Prometheus
-echo "-- grafana/data antes:"; find "$R/grafana/data" -maxdepth 3 -type d | head -60
-python3 - "$R/grafana/data" <<'PYEOF'
-import json, os, shutil, sys
-root = sys.argv[1]
-keep = {"prometheus", "grafana-prometheus-datasource"}
-for dp, dn, fn in os.walk(root, topdown=True):
-    if "plugin.json" in fn:
-        try:
-            pid = json.load(open(os.path.join(dp, "plugin.json"))).get("id")
-        except Exception:
-            pid = None
-        if pid in keep:
-            print("  conservo", pid, dp)
-        else:
-            print("  quito", pid, dp)
-            shutil.rmtree(dp)
-        dn[:] = []
-PYEOF
-echo "-- grafana/data después:"; du -sh "$R/grafana/data"; find "$R/grafana/data" -maxdepth 3 -type d | head -30
-# solo se usa bin/grafana; grafana-cli y grafana-server son copias del mismo programa
-for f in grafana-cli grafana-server; do
-  [ -f "$R/grafana/bin/$f" ] && [ ! -L "$R/grafana/bin/$f" ] && [ $(stat -f%z "$R/grafana/bin/$f") -gt 1000000 ] && rm -f "$R/grafana/bin/$f"
-done
-ls -la "$R/grafana/bin"
-du -sh "$R"/* 2>/dev/null | sort -h | tail -8
-du -sh "$R/grafana"/* "$R/grafana/public"/* 2>/dev/null | sort -h | tail -10
+echo "== Aligerando Grafana"
+python3 packaging/trim_grafana.py "$R/grafana" "$R/grafana-plugins"
 
 chmod -R u+w "$APP"
 

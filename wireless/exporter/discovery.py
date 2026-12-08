@@ -50,6 +50,8 @@ def wifi_devices():
 
 def local_networks(include_wifi=False):
     """Devuelve [(ip, IPv4Network)] de las interfaces activas (macOS y Linux). Sin Wi-Fi por defecto."""
+    if sys.platform.startswith("win"):
+        return _windows_networks(include_wifi)
     nets = []
     skip = set() if include_wifi else wifi_devices()
     try:
@@ -77,6 +79,31 @@ def local_networks(include_wifi=False):
                     continue
                 nets.append((m.group(2), ipaddress.ip_network("%s/%s" % (m.group(2), m.group(3)), strict=False)))
         except (OSError, subprocess.SubprocessError):
+            pass
+    return [(ip, n) for ip, n in nets if not ip.startswith("127.")]
+
+
+def _windows_networks(include_wifi=False):
+    """Windows: adaptadores activos con IPv4 (sin Wi-Fi por defecto)."""
+    ps = ("Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $a = Get-NetAdapter -InterfaceIndex "
+          "$_.InterfaceIndex -ErrorAction SilentlyContinue; if ($a -and $a.Status -eq 'Up') { "
+          "$_.IPAddress + '|' + $_.PrefixLength + '|' + $a.MediaType } }")
+    nets = []
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                             capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return nets
+    for line in out.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) != 3:
+            continue
+        ip, plen, media = parts
+        if not include_wifi and "802.11" in media:
+            continue
+        try:
+            nets.append((ip, ipaddress.ip_network("%s/%s" % (ip, plen), strict=False)))
+        except ValueError:
             pass
     return [(ip, n) for ip, n in nets if not ip.startswith("127.")]
 

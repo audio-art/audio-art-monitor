@@ -1,0 +1,21 @@
+AUDIO ART MONITOR · www.audio-art.es
+Monitor de redes Dante, RAVENNA / AES67 y sistemas inalámbricos (Shure, Sennheiser, Wisycom)
+
+INSTALAR
+1. Ejecuta "Audio-Art-Monitor-...-windows-setup.exe".
+2. Windows puede mostrar "Windows protegió su PC" (el instalador todavía no está firmado):
+   pulsa "Más información" → "Ejecutar de todas formas".
+3. Sigue el asistente. El instalador añade una regla al Firewall de Windows para que la app
+   pueda escuchar las redes de audio.
+
+USAR
+- Al abrirla aparece su icono junto al reloj (bandeja del sistema; si no lo ves, mira en la flecha ^)
+  y se abren los dashboards en el navegador (http://localhost:3300).
+- Conecta tus adaptadores de red cableados a las redes Dante y RAVENNA: los monitores los detectan solos.
+- Desde el icono: abrir dashboards, estado de cada monitor, carpeta de registros y Salir.
+- Al salir se para todo.
+
+OPCIONAL
+- Más detalle de Dante (canales, suscripciones): instala "netaudio" (pipx install netaudio).
+
+Datos y registros: %APPDATA%\Audio Art Monitor
