@@ -9,7 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 
-KEEP_PLUGINS = {"prometheus", "grafana-prometheus-datasource"}
+KEEP_PLUGINS = {"prometheus", "grafana-prometheus-datasource", "canvas"}
 
 
 def size(p):

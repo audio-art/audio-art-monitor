@@ -41,7 +41,7 @@ jobs:
             (Invoke-RestMethod "http://127.0.0.1:3300/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
             $body = '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}'
             $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3300/api/ds/query -ContentType "application/json" -Body $body
-            ($r | ConvertTo-Json -Depth 3 -Compress).Substring(0, 200)
+            $j = $r | ConvertTo-Json -Depth 3 -Compress; $j.Substring(0, [Math]::Min(200, $j.Length))
             foreach ($p in "prometheus", "volkovlabs-echarts-panel") {
               try { Invoke-RestMethod "http://127.0.0.1:3300/api/plugins/$p/settings" | Out-Null; "plugin ${p}: OK" } catch { throw "plugin $p no cargado" }
             }
