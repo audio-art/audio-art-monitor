@@ -150,7 +150,7 @@ def main():
     ap.add_argument("--arch", default="amd64")
     ap.add_argument("--out", default="build/runtime")
     ap.add_argument("--prometheus-version", default=os.environ.get("PROMETHEUS_VERSION", ""))
-    ap.add_argument("--grafana-version", default=os.environ.get("GRAFANA_VERSION", ""))
+    ap.add_argument("--grafana-version", default=os.environ.get("GRAFANA_VERSION", "13.3.2"))
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

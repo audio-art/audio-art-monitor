@@ -2,6 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
 # Necesita Python 3, internet e Inno Setup 6.
 $ErrorActionPreference = "Stop"
+$env:PYTHONUTF8 = "1"
 Set-Location (Join-Path $PSScriptRoot "..\..")
 $ROOT = (Get-Location).Path
 $VERSION = (Select-String -Path "$ROOT\app\supervisor.py" -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value

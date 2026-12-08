@@ -189,7 +189,7 @@ class Supervisor:
         s = {}
         if f.exists():
             try:
-                s = json.loads(f.read_text())
+                s = json.loads(f.read_text(encoding="utf-8"))
             except ValueError:
                 s = {}
         s.setdefault("grafana_admin_password", secrets.token_urlsafe(12))
@@ -197,7 +197,7 @@ class Supervisor:
         s.setdefault("subnet", "")
         s.setdefault("retention", "7d")
         s.setdefault("open_browser", True)
-        f.write_text(json.dumps(s, indent=2))
+        f.write_text(json.dumps(s, indent=2), encoding="utf-8")
         return s
 
     # ------------------------------------------------------------------ configs
@@ -209,7 +209,7 @@ class Supervisor:
             lines += ["  - job_name: %s" % job, "    scrape_interval: %s" % iv, "    scrape_timeout: %s" % iv,
                       "    static_configs:", "      - targets: ['127.0.0.1:%d']" % port]
         p = self.data / "prometheus.yml"
-        p.write_text("\n".join(lines) + "\n")
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return p
 
     def write_grafana_config(self):
@@ -228,7 +228,7 @@ class Supervisor:
             "    isDefault: true\n"
             "    editable: false\n"
             "    jsonData:\n"
-            "      timeInterval: 1s\n" % PORTS["prometheus"])
+            "      timeInterval: 1s\n" % PORTS["prometheus"], encoding="utf-8")
         (prov / "dashboards" / "audio-art.yml").write_text(
             "apiVersion: 1\n"
             "providers:\n"
@@ -239,7 +239,7 @@ class Supervisor:
             "    allowUiUpdates: true\n"
             "    updateIntervalSeconds: 30\n"
             "    options:\n"
-            "      path: %s\n" % dashboards_dir().as_posix())
+            "      path: %s\n" % dashboards_dir().as_posix(), encoding="utf-8")
         plugins = self.res / "grafana-plugins"
         home = dashboards_dir() / "home.json"
         ini = g / "custom.ini"
@@ -289,7 +289,7 @@ allow_loading_unsigned_plugins =
 [log]
 mode = file
 level = warn
-""")
+""", encoding="utf-8")
         return ini
 
     # ------------------------------------------------------------------ arranque

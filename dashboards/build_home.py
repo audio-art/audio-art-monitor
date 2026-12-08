@@ -78,5 +78,5 @@ dash = {
     "panels": panels,
 }
 out = HERE / "home.json"
-out.write_text(json.dumps(dash, ensure_ascii=False, indent=2))
+out.write_text(json.dumps(dash, ensure_ascii=False, indent=2), encoding="utf-8")
 print("escrito", out)
