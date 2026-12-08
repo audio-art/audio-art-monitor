@@ -77,6 +77,13 @@ echo "== Aligerando Grafana (mapas de depuración, tests, docs)"
 find "$R/grafana/public" -name "*.map" -delete
 find "$R/grafana-plugins" -name "*.map" -delete
 rm -rf "$R/grafana/public/test" "$R/grafana/docs" "$R/grafana/packaging" "$R/grafana/storybook" "$R/grafana/scripts"
+# data/ trae plugins preinstalados que la app no usa (usa su propia carpeta de datos y de plugins)
+rm -rf "$R/grafana/data"
+# solo se usa bin/grafana; grafana-cli y grafana-server son copias del mismo programa
+for f in grafana-cli grafana-server; do
+  [ -f "$R/grafana/bin/$f" ] && [ ! -L "$R/grafana/bin/$f" ] && [ $(stat -f%z "$R/grafana/bin/$f") -gt 1000000 ] && rm -f "$R/grafana/bin/$f"
+done
+ls -la "$R/grafana/bin"
 du -sh "$R"/* 2>/dev/null | sort -h | tail -8
 du -sh "$R/grafana"/* "$R/grafana/public"/* 2>/dev/null | sort -h | tail -10
 
