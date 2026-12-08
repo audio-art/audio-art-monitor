@@ -60,10 +60,17 @@ jobs:
           curl -sf http://127.0.0.1:3300/api/health
           curl -sf "http://127.0.0.1:3300/api/search?query=" | python3 -c "import json,sys;[print('dashboard:',d['title']) for d in json.load(sys.stdin)]"
           curl -sf "http://127.0.0.1:9390/api/v1/query?query=up" | python3 -m json.tool | head -40
+          echo "-- Consulta a Prometheus a través de Grafana (lo que hacen los dashboards):"
+          curl -s -X POST http://127.0.0.1:3300/api/ds/query -H 'Content-Type: application/json' \
+            -d '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}' \
+            | tee "$RUNNER_TEMP/ds.json" | head -c 600; echo
+          curl -s http://127.0.0.1:3300/api/plugins?type=datasource | python3 -c "import json,sys;print('plugins datasource:',[p['id'] for p in json.load(sys.stdin)])"
+          grep -q '"status":200' "$RUNNER_TEMP/ds.json" || { echo "ERROR: Grafana no puede consultar Prometheus"; FAIL=1; }
           curl -s -X POST http://127.0.0.1:9399/api/quit || true
           sleep 5
           cat "$RUNNER_TEMP/app.out" | tail -30
           tail -20 "$AAM_DATA"/logs/*.log || true
+          [ -z "${FAIL:-}" ]
       - uses: actions/upload-artifact@v4
         with:
           name: Audio-Art-Monitor-mac-${{ matrix.label }}
