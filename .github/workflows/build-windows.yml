@@ -30,24 +30,26 @@ jobs:
           Get-ChildItem C:\AAM | Format-Table Name
           $env:AAM_DATA = "$env:RUNNER_TEMP\aam"
           Start-Process "C:\AAM\Audio Art Monitor.exe" -ArgumentList "--headless"
-          for ($i = 0; $i -lt 90; $i++) {
-            try { Invoke-RestMethod http://127.0.0.1:3300/api/health | Out-Null; break } catch { Start-Sleep 2 }
+          try {
+            for ($i = 0; $i -lt 90; $i++) {
+              try { Invoke-RestMethod http://127.0.0.1:3300/api/health | Out-Null; break } catch { Start-Sleep 2 }
+            }
+            Start-Sleep 10
+            $st = Invoke-RestMethod http://127.0.0.1:9399/api/status
+            $st.components | Format-Table id, state, detail
+            "Adaptadores: " + (($st.adapters | ForEach-Object { $_.iface + " " + $_.ip }) -join ", ")
+            (Invoke-RestMethod "http://127.0.0.1:3300/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
+            $body = '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}'
+            $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3300/api/ds/query -ContentType "application/json" -Body $body
+            ($r | ConvertTo-Json -Depth 3 -Compress).Substring(0, 200)
+            if ($r.results.A.status -ne 200) { throw "Grafana no puede consultar Prometheus" }
+            if (($st.components | Where-Object { ($_.id -in @("prometheus","grafana","wireless")) -and ($_.state -ne "funcionando") })) { throw "Algún componente no está funcionando" }
+          } finally {
+            try { Invoke-RestMethod -Method Post http://127.0.0.1:9399/api/quit | Out-Null } catch {}
+            Start-Sleep 8
+            Get-ChildItem "$env:AAM_DATA\logs" | ForEach-Object { "---- " + $_.Name; Get-Content $_.FullName -Tail 25 }
+            "Procesos que siguen abiertos:"; Get-Process | Where-Object { $_.Path -like "C:\AAM\*" } | Format-Table Name, Id
           }
-          Start-Sleep 10
-          $st = Invoke-RestMethod http://127.0.0.1:9399/api/status
-          $st.components | Format-Table id, state, detail
-          "Adaptadores: " + ($st.adapters | ForEach-Object { $_.iface + " " + $_.ip }) -join ", "
-          (Invoke-RestMethod "http://127.0.0.1:3300/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
-          $body = '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}'
-          $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3300/api/ds/query -ContentType "application/json" -Body $body
-          try { $r.results.A.frames | ForEach-Object { $_.schema.fields[1].labels.job + " = " + $_.data.values[1][0] } } catch { $r | ConvertTo-Json -Depth 6 | Select-Object -First 1 }
-          $fail = $r.results.A.status -ne 200
-          try { Invoke-RestMethod -Method Post http://127.0.0.1:9399/api/quit | Out-Null } catch {}
-          Start-Sleep 8
-          Get-ChildItem "$env:AAM_DATA\logs" | ForEach-Object { "---- " + $_.Name; Get-Content $_.FullName -Tail 15 }
-          "Procesos que siguen abiertos:"; Get-Process | Where-Object { $_.Path -like "C:\AAM\*" } | Format-Table Name, Id
-          if ($fail) { throw "Grafana no puede consultar Prometheus" }
-          if (($st.components | Where-Object { ($_.id -in @("prometheus","grafana","wireless")) -and ($_.state -ne "funcionando") })) { throw "Algún componente no está funcionando" }
       - uses: actions/upload-artifact@v4
         with:
           name: Audio-Art-Monitor-windows

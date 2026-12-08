@@ -287,7 +287,7 @@ preinstall_disabled = true
 allow_loading_unsigned_plugins =
 
 [log]
-mode = file
+mode = console
 level = warn
 """, encoding="utf-8")
         return ini
