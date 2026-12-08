@@ -1,0 +1,38 @@
+# Opción Docker (servidor Ubuntu o Docker Desktop).
+# En Ubuntu usa network_mode: host. En el Mac (Docker Desktop) quita network_mode
+# y deja "ports": todo el tráfico con los equipos es unicast, así que funciona.
+services:
+  wireless-monitor:
+    build: .
+    container_name: wireless-monitor
+    restart: unless-stopped
+    volumes:
+      - ./config.json:/config/config.json:ro
+    ports:
+      - "9878:9878"
+    # network_mode: host        # <- descomenta en Linux
+
+  # --- OPCIONAL: tu Grafana con la marca Audio Art y el plugin del gráfico circular.
+  # Si ya tienes Grafana, copia solo "environment" y "volumes" a tu servicio.
+  grafana:
+    image: grafana/grafana-oss:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_PLUGINS_PREINSTALL=volkovlabs-echarts-panel     # Grafana 12+
+      - GF_INSTALL_PLUGINS=volkovlabs-echarts-panel        # Grafana 10/11
+      - GF_USERS_DEFAULT_THEME=dark
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/wireless-monitor-dashboard.json
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/wireless-monitor-dashboard.json:/var/lib/grafana/dashboards/wireless-monitor-dashboard.json:ro
+      - ./grafana/provisioning/dashboards.yml:/etc/grafana/provisioning/dashboards/wireless.yml:ro
+      # Logo Audio Art en el menú de Grafana y en la pestaña del navegador
+      - ./grafana/brand/grafana_icon.svg:/usr/share/grafana/public/img/grafana_icon.svg:ro
+      - ./grafana/brand/fav32.png:/usr/share/grafana/public/img/fav32.png:ro
+      - ./grafana/brand/apple-touch-icon.png:/usr/share/grafana/public/img/apple-touch-icon.png:ro
+
+volumes:
+  grafana-data:

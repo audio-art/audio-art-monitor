@@ -1,0 +1,8 @@
+# Añade este job a tu prometheus.yml (sección scrape_configs) y reinicia Prometheus.
+# Prometheus en Docker Desktop y el monitor corriendo en el Mac -> host.docker.internal
+scrape_configs:
+  - job_name: wireless
+    scrape_interval: 1s
+    scrape_timeout: 900ms
+    static_configs:
+      - targets: ["host.docker.internal:9878"]

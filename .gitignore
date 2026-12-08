@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+config.json
+config.descubierto.json
+dante-monitor.conf
+copia-antes/
+build/
+dist/
+*.antes-*

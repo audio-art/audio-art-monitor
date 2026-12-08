@@ -1,2 +1,36 @@
-# audio-art-monitor
-APP PARA MONITORZAR - DANTE - RAVENNA - WIRELES
+# Audio Art Monitor
+
+Monitorización de redes de audio y sistemas inalámbricos para directo y broadcast, con Prometheus y Grafana.
+Hecho por **[Audio Art](https://www.audio-art.es)**.
+
+| Monitor | Qué vigila | Carpeta | Puerto de métricas |
+|---|---|---|---|
+| **Dante** | Equipos Dante (mDNS), reloj PTPv1, estado por `netaudio` | [`dante/`](dante/) | 9101 |
+| **RAVENNA / AES67** | Grandmaster PTPv2, equipos y sesiones RAVENNA, streams SAP, coherencia de reloj | [`ravenna/`](ravenna/) | 9877 |
+| **Wireless** | Receptores e IEM Shure, Sennheiser y Wisycom: RF, calidad, audio, batería, alarmas | [`wireless/`](wireless/) | 9878 |
+
+Los tres funcionan en modo automático: escuchan en todos los adaptadores de red cableados (USB-Ethernet incluidos),
+detectan los equipos solos y se adaptan cuando cambias de adaptador o de subred. Ver [`docs/multiadaptador.md`](docs/multiadaptador.md).
+
+## Estado
+
+- **Instalación actual (Mac):** cada monitor como servicio de macOS + Prometheus y Grafana en Docker Desktop.
+  Instrucciones en el README de cada carpeta.
+- **En preparación:** app **Audio Art Monitor** para Mac (y más adelante Windows) que lo incluye todo,
+  sin Docker ni Terminal: se abre, monitoriza y al cerrarla se para todo. Ver [`docs/plan-app.md`](docs/plan-app.md).
+
+## Dashboards
+
+- `wireless/grafana/wireless-monitor-dashboard.json` — Wireless Monitor · Audio Art (incluye gráfico polar de RF por canal;
+  necesita el plugin `volkovlabs-echarts-panel`).
+- Dashboards de Dante y RAVENNA con la misma marca: `grafana/` (pendiente de añadir).
+- `wireless/tools/aplicar_marca.py` aplica el banner, los colores y el enlace de Audio Art a cualquier dashboard.
+
+## Aviso
+
+Los monitores de Dante y RAVENNA se han usado en redes reales; el modo multi-adaptador está probado con simulación
+y pendiente de su primer evento. El monitor Wireless está probado con simuladores; pendiente de probar con equipos reales,
+sobre todo Wisycom (Ember+), Sennheiser EW-DX con firmware ≥ 4 (SSC v2), Sennheiser D6000 e IEM Shure ADTQ / P10T.
+Detalles en [`docs/estudio-micros-inalambricos.md`](docs/estudio-micros-inalambricos.md).
+
+Grafana y Prometheus son proyectos de Grafana Labs y de la CNCF con sus propias licencias (AGPL-3.0 y Apache-2.0).

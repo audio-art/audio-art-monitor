@@ -1,0 +1,18 @@
+{
+  "_ayuda": "Con auto_discovery el monitor busca solo los equipos en todas las redes del Mac (cada evento, cada subred). Solo hace falta este fichero para la contraseña de los EW-DX con firmware 4 o para equipos que no se encuentren solos.",
+
+  "listen_port": 9878,
+  "stale_seconds": 15,
+
+  "auto_discovery": true,
+  "discovery_interval": 120,
+  "discovery_forget_minutes": 10,
+  "discovery_subnets": [],
+
+  "ssc2_password": "",
+
+  "devices": [
+    { "_ejemplo": "equipo fijo que no se descubre solo (desactivado)",
+      "vendor": "shure", "name": "AD4Q-RACK1", "host": "192.168.1.50", "enabled": false }
+  ]
+}
