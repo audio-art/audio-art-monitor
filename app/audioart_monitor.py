@@ -45,6 +45,11 @@ def run_component(name, argv):
         f = open(os.environ["AAM_LOG_FILE"], "a", buffering=1, encoding="utf-8", errors="replace")
         sys.stdout = sys.stdout or f
         sys.stderr = sys.stderr or f
+    for st in (sys.stdout, sys.stderr):      # registros en UTF-8 también en Windows
+        try:
+            st.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
     if name == "dante":
         sys.argv = ["dante_exporter", *argv]
         import dante_exporter
@@ -296,7 +301,7 @@ def main():
 
     sup = supervisor.Supervisor()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
-                        handlers=[logging.FileHandler(sup.logs / "app.log"), logging.StreamHandler()])
+                        handlers=[logging.FileHandler(sup.logs / "app.log", encoding="utf-8"), logging.StreamHandler()])
     done = threading.Event()
     lock = threading.Lock()
 

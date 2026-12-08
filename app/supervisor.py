@@ -217,6 +217,7 @@ class Supervisor:
         prov = g / "provisioning"
         for sub in ("datasources", "dashboards", "plugins", "alerting", "notifiers"):
             (prov / sub).mkdir(parents=True, exist_ok=True)
+        (g / "data").mkdir(parents=True, exist_ok=True)   # en Windows Grafana no la crea sola
         (prov / "datasources" / "prometheus.yml").write_text(
             "apiVersion: 1\n"
             "datasources:\n"

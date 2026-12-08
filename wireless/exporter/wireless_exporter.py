@@ -93,7 +93,7 @@ def auto_discovery(cfg, store, devices):
             nets = nets_now()
             if nets != last_nets:
                 if last_nets is not None:
-                    log.info("las redes del Mac han cambiado: %s -> %s", last_nets, nets)
+                    log.info("las redes del ordenador han cambiado: %s -> %s", last_nets, nets)
                 last_nets, next_scan = nets, 0
             if time.time() >= next_scan and (nets or cfg.get("discovery_subnets")):
                 next_scan = time.time() + interval
@@ -153,7 +153,7 @@ def main():
         with open(args.config) as f:
             cfg = json.load(f)
     else:
-        log.info("sin %s: modo automático (busco los equipos en todas las redes del Mac)", args.config)
+        log.info("sin %s: modo automático (busco los equipos en todas las redes del ordenador)", args.config)
         cfg = {"auto_discovery": True, "devices": []}
 
     store = Store(stale_seconds=float(cfg.get("stale_seconds", 15)))
