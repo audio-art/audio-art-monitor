@@ -102,6 +102,11 @@ ln -s /Applications "$B/dmg/Applications"
 cp packaging/macos/LEEME.txt "$B/dmg/LEEME - Instalar.txt"
 DMG="$B/Audio-Art-Monitor-$VERSION-mac-$LABEL.dmg"
 rm -f "$DMG"
-hdiutil create -volname "$NAME" -srcfolder "$B/dmg" -ov -format ULMO "$DMG" >/dev/null
+# hdiutil falla a veces con "Resource busy" (el antivirus de macOS revisando los archivos): reintentar
+for i in 1 2 3 4 5; do
+  hdiutil create -volname "$NAME" -srcfolder "$B/dmg" -ov -format ULMO "$DMG" >/dev/null && break
+  echo "hdiutil falló (intento $i); reintento en 15 s"; sleep 15
+  [ "$i" = 5 ] && exit 1
+done
 ls -lh "$DMG"
 echo "Listo: $DMG"
