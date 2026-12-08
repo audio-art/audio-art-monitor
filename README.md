@@ -14,16 +14,19 @@ detectan los equipos solos y se adaptan cuando cambias de adaptador o de subred.
 
 ## Estado
 
-- **Instalación actual (Mac):** cada monitor como servicio de macOS + Prometheus y Grafana en Docker Desktop.
-  Instrucciones en el README de cada carpeta.
+- **Instalación actual (Mac):** cada monitor como servicio de macOS + Prometheus y Grafana en Docker Desktop
+  ([`stack-docker/`](stack-docker/)). Instrucciones en el README de cada carpeta.
 - **En preparación:** app **Audio Art Monitor** para Mac (y más adelante Windows) que lo incluye todo,
   sin Docker ni Terminal: se abre, monitoriza y al cerrarla se para todo. Ver [`docs/plan-app.md`](docs/plan-app.md).
 
 ## Dashboards
 
-- `wireless/grafana/wireless-monitor-dashboard.json` — Wireless Monitor · Audio Art (incluye gráfico polar de RF por canal;
-  necesita el plugin `volkovlabs-echarts-panel`).
-- Dashboards de Dante y RAVENNA con la misma marca: `grafana/` (pendiente de añadir).
+En [`dashboards/`](dashboards/), todos con la marca Audio Art:
+
+- `dante.json` — Dante · Red de audio
+- `ravenna.json` — RAVENNA / AES67
+- `wireless.json` — Wireless Monitor (incluye gráfico polar de RF por canal; necesita el plugin `volkovlabs-echarts-panel`)
+
 - `wireless/tools/aplicar_marca.py` aplica el banner, los colores y el enlace de Audio Art a cualquier dashboard.
 
 ## Aviso

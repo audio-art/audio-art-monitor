@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 1s
+  scrape_timeout: 1s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Exporter Dante, corriendo en macOS (fuera de Docker)
+  - job_name: dante
+    static_configs:
+      - targets: ["host.docker.internal:9101"]
+
+
+  - job_name: prometheus
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: ravenna-aes67
+    scrape_interval: 5s
+    static_configs:
+      - targets: ["host.docker.internal:9877"]
+
+  - job_name: wireless
+    scrape_interval: 1s
+    static_configs:
+      - targets: ["host.docker.internal:9878"]

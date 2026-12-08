@@ -1,0 +1,8 @@
+# Añade este job dentro de "scrape_configs:" de tu prometheus.yml
+  - job_name: ravenna-aes67
+    scrape_interval: 5s
+    static_configs:
+      # Mac (exportador nativo, Prometheus en Docker Desktop):
+      - targets: ["host.docker.internal:9877"]
+      # Servidor Ubuntu (exportador con network_mode: host): usa la IP del servidor
+      # - targets: ["192.168.1.20:9877"]

@@ -1,0 +1,11 @@
+# Servidor Ubuntu: el exportador usa la red del host para recibir el multicast
+# (PTP, SAP, mDNS). Cambia BIND_IP por la IP de la tarjeta de la red AES67.
+services:
+  ravenna-exporter:
+    build: ./exporter
+    container_name: ravenna-exporter
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      BIND_IP: "10.17.197.10"     # <-- tu IP en la red AES67
+      METRICS_PORT: "9877"

@@ -13,13 +13,51 @@ Solo usa Python 3 del sistema, sin dependencias.
 
 Solo escucha y consulta; no suscribe audio ni cambia nada en los equipos.
 
-## En el Mac
+## Instalación en el Mac (servicio)
 
-`ravenna-launcher.sh` lo arranca en **todos** los adaptadores cableados con IP (no Wi-Fi) y lo reinicia si cambian.
-Ajustes en `config`: `IFACE="auto"` (o `"en7,en8"`) y `SUBNET=""` (o `"10.17.197."`).
+```bash
+bash mac/install.sh                    # todos los adaptadores cableados (recomendado)
+bash mac/install.sh en7                # solo esa interfaz (o "en7,en8")
+bash mac/install.sh auto 10.17.197.    # automático, pero solo IPs de esa red
+```
 
-Instalado como servicio `es.ravenna-monitor` en `/usr/local/ravenna-monitor`, registro en `/var/log/ravenna-monitor.log`.
-El instalador (`mac/install.sh`), el simulador y el dashboard se añaden a esta carpeta desde la copia del Mac.
+Queda como servicio `es.ravenna-monitor` en `/usr/local/ravenna-monitor`: arranca al encender el Mac, escucha en
+**todos** los adaptadores cableados con IP (no Wi-Fi) y se reinicia solo si enchufas, quitas o cambias uno.
 
-Variables del exportador: `BIND_IPS`, `METRICS_PORT`, `MDNS_INTERVAL`, `RTSP_INTERVAL`, `DEVICE_TIMEOUT`,
-`STREAM_TIMEOUT`, `PTP_TIMEOUT`, `LOG_LEVEL=DEBUG`.
+* Registro: `sudo tail -f /var/log/ravenna-monitor.log`
+* Ajustes: `/usr/local/ravenna-monitor/config` (`IFACE`, `SUBNET`)
+* Desinstalar: `bash mac/uninstall.sh`
+
+Prometheus (en Docker Desktop) lo lee en `host.docker.internal:9877` → job de `prometheus-scrape.yml`.
+
+## A mano
+
+```bash
+./run-mac.sh en7            # o la IP; pide la contraseña (PTP usa el puerto 320)
+```
+
+## Servidor Ubuntu
+
+```bash
+# edita BIND_IP en docker-compose.ubuntu.yml
+docker compose -f docker-compose.ubuntu.yml up -d --build
+```
+
+## Dashboard
+
+`grafana/ravenna-aes67-dashboard.json` (con la marca Audio Art). Grafana → Dashboards → New → Import.
+
+## Probar sin equipos
+
+```bash
+BIND_IP=<tu ip> python3 tools/simulator.py
+```
+Simula dos grandmasters (uno desaparece a los 40 s), dos streams SAP y un equipo Lawo con una sesión RAVENNA.
+**No lo ejecutes en la red de producción**: emite PTP de verdad.
+
+## Notas
+
+* Si un equipo no aparece por mDNS pero sí sus streams, revisa que tenga activado el anuncio SAP o RAVENNA/mDNS.
+* Dante con modo AES67 aparece por SAP; el PTPv1 propio de Dante solo se cuenta (`version="v1"`).
+* Variables: `BIND_IPS` (lista separada por comas; `BIND_IP` sigue valiendo), `METRICS_PORT`, `MDNS_INTERVAL`,
+  `RTSP_INTERVAL`, `DEVICE_TIMEOUT`, `STREAM_TIMEOUT`, `PTP_TIMEOUT`, `LOG_LEVEL=DEBUG`.
