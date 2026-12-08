@@ -1,7 +1,7 @@
 """Aligera Grafana para empaquetarla: quita mapas de depuración, tests, documentación y los
 plugins incluidos que la app no usa (se conserva el de Prometheus, que es imprescindible).
 
-    python3 packaging/trim_grafana.py RUTA/grafana [RUTA/grafana-plugins]
+    python3 packaging/trim_grafana.py RUTA/grafana
 """
 import json
 import os
@@ -20,9 +20,10 @@ def main():
     g = Path(sys.argv[1])
     extra = [Path(x) for x in sys.argv[2:]]
     print("Grafana antes: %.0f MB" % size(g))
-    for d in [g] + extra:
-        for f in d.rglob("*.map"):
-            f.unlink()
+    # Mapas de depuración solo de la interfaz de Grafana (public/). Los plugins NO se tocan:
+    # su firma incluye todos sus archivos, .map incluidos, y Grafana rechaza un plugin modificado.
+    for f in (g / "public").rglob("*.map"):
+        f.unlink()
     for sub in ("public/test", "docs", "packaging", "storybook", "scripts"):
         shutil.rmtree(g / sub, ignore_errors=True)
     bundled = g / "data" / "plugins-bundled"
