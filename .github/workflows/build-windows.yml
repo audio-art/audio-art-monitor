@@ -42,6 +42,9 @@ jobs:
             $body = '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}'
             $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3300/api/ds/query -ContentType "application/json" -Body $body
             ($r | ConvertTo-Json -Depth 3 -Compress).Substring(0, 200)
+            foreach ($p in "prometheus", "volkovlabs-echarts-panel") {
+              try { Invoke-RestMethod "http://127.0.0.1:3300/api/plugins/$p/settings" | Out-Null; "plugin ${p}: OK" } catch { throw "plugin $p no cargado" }
+            }
             if ($r.results.A.status -ne 200) { throw "Grafana no puede consultar Prometheus" }
             if (($st.components | Where-Object { ($_.id -in @("prometheus","grafana","wireless")) -and ($_.state -ne "funcionando") })) { throw "Algún componente no está funcionando" }
           } finally {

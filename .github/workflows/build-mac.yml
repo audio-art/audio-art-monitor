@@ -66,6 +66,9 @@ jobs:
             | tee "$RUNNER_TEMP/ds.json" | head -c 600; echo
           curl -s http://127.0.0.1:3300/api/plugins?type=datasource | python3 -c "import json,sys;print('plugins datasource:',[p['id'] for p in json.load(sys.stdin)])"
           grep -q '"status":200' "$RUNNER_TEMP/ds.json" || { echo "ERROR: Grafana no puede consultar Prometheus"; FAIL=1; }
+          for p in prometheus volkovlabs-echarts-panel; do
+            curl -sf "http://127.0.0.1:3300/api/plugins/$p/settings" >/dev/null && echo "plugin $p: OK" || { echo "ERROR: plugin $p no cargado"; FAIL=1; }
+          done
           curl -s -X POST http://127.0.0.1:9399/api/quit || true
           sleep 5
           cat "$RUNNER_TEMP/app.out" | tail -30
