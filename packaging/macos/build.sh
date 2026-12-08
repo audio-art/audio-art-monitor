@@ -73,6 +73,13 @@ cp "$R/grafana/LICENSE" "$R/licenses/grafana-LICENSE.txt" 2>/dev/null || true
 cp "$R/prometheus/LICENSE" "$R/licenses/prometheus-LICENSE.txt"
 cp "$B/runtime/versions.json" "$R/versions.json"
 
+echo "== Aligerando Grafana (mapas de depuración, tests, docs)"
+find "$R/grafana/public" -name "*.map" -delete
+find "$R/grafana-plugins" -name "*.map" -delete
+rm -rf "$R/grafana/public/test" "$R/grafana/docs" "$R/grafana/packaging" "$R/grafana/storybook" "$R/grafana/scripts"
+du -sh "$R"/* 2>/dev/null | sort -h | tail -8
+du -sh "$R/grafana"/* "$R/grafana/public"/* 2>/dev/null | sort -h | tail -10
+
 echo "== Info.plist"
 PL="$APP/Contents/Info.plist"
 plutil -replace LSUIElement -bool true "$PL"
@@ -97,6 +104,6 @@ ln -s /Applications "$B/dmg/Applications"
 cp packaging/macos/LEEME.txt "$B/dmg/LEEME - Instalar.txt"
 DMG="$B/Audio-Art-Monitor-$VERSION-mac-$LABEL.dmg"
 rm -f "$DMG"
-hdiutil create -volname "$NAME" -srcfolder "$B/dmg" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "$NAME" -srcfolder "$B/dmg" -ov -format ULMO "$DMG" >/dev/null
 ls -lh "$DMG"
 echo "Listo: $DMG"
