@@ -37,3 +37,11 @@ sobre todo Wisycom (Ember+), Sennheiser EW-DX con firmware ≥ 4 (SSC v2), Sennh
 Detalles en [`docs/estudio-micros-inalambricos.md`](docs/estudio-micros-inalambricos.md).
 
 Grafana y Prometheus son proyectos de Grafana Labs y de la CNCF con sus propias licencias (AGPL-3.0 y Apache-2.0).
+
+## App Audio Art Monitor (en pruebas)
+
+- [`app/`](app/): la app. Arranca Prometheus, Grafana y los tres monitores; icono en la barra de menús del Mac;
+  panel de estado en http://localhost:9399. Para probarla sin empaquetar: `python3 app/audioart_monitor.py`.
+- [`packaging/`](packaging/): construcción del `.dmg` (`bash packaging/macos/build.sh`).
+- **Actions → App para Mac → Run workflow** construye el `.dmg` en GitHub y lo deja para descargar en la ejecución.
+  Al crear una etiqueta `v0.1.0` se publica como *release*.

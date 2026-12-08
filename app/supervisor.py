@@ -1,0 +1,386 @@
+"""Arranca, vigila y para todas las piezas de Audio Art Monitor.
+
+Piezas: Prometheus, Grafana y los exportadores Dante, RAVENNA y Wireless.
+Dante y RAVENNA se reinician con la lista de adaptadores cableados cada vez que cambia.
+"""
+import json
+import logging
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import netifs
+
+APP_NAME = "Audio Art Monitor"
+VERSION = "0.1.0"
+PORTS = {"grafana": 3300, "prometheus": 9390, "control": 9399,
+         "dante": 9101, "ravenna": 9877, "wireless": 9878}
+LABELS = {"grafana": "Grafana (dashboards)", "prometheus": "Prometheus (datos)",
+          "dante": "Monitor Dante", "ravenna": "Monitor RAVENNA / AES67", "wireless": "Monitor Wireless"}
+ORDER = ["prometheus", "grafana", "dante", "ravenna", "wireless"]
+
+log = logging.getLogger("supervisor")
+APP_DIR = Path(__file__).resolve().parent
+REPO_DIR = APP_DIR.parent
+
+
+def frozen():
+    return getattr(sys, "frozen", False)
+
+
+def resource_dir():
+    """Carpeta con Prometheus, Grafana, plugins y dashboards."""
+    if os.environ.get("AAM_RESOURCES"):
+        return Path(os.environ["AAM_RESOURCES"])
+    if frozen() and sys.platform == "darwin":
+        return Path(sys.executable).resolve().parent.parent / "Resources"
+    if frozen():
+        return Path(sys.executable).resolve().parent / "resources"
+    return REPO_DIR / "build" / "runtime"
+
+
+def dashboards_dir():
+    d = resource_dir() / "dashboards"
+    return d if d.is_dir() else REPO_DIR / "dashboards"
+
+
+def data_dir():
+    if os.environ.get("AAM_DATA"):
+        p = Path(os.environ["AAM_DATA"])
+    elif sys.platform == "darwin":
+        p = Path.home() / "Library" / "Application Support" / APP_NAME
+    elif sys.platform.startswith("win"):
+        p = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
+    else:
+        p = Path.home() / ".local" / "share" / "audio-art-monitor"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def port_busy(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def self_cmd(*args):
+    if frozen():
+        return [sys.executable, *args]
+    return [sys.executable, str(APP_DIR / "audioart_monitor.py"), *args]
+
+
+def exe(name):
+    return name + (".exe" if sys.platform.startswith("win") else "")
+
+
+class Proc:
+    """Un proceso hijo con su registro y reinicio automático."""
+
+    def __init__(self, sup, name):
+        self.sup, self.name = sup, name
+        self.p = None
+        self.logf = None
+        self.state = "parado"      # parado | arrancando | funcionando | esperando | error | no incluido | puerto ocupado
+        self.detail = ""
+        self.cmd = None
+        self.env = None
+        self.restarts = 0
+        self.started = 0.0
+        self.gen = 0               # cambia en cada start/stop: anula reintentos pendientes
+
+    def start(self, cmd, env=None, detail="", retry=False):
+        self.stop()
+        if self.sup.stopping:
+            return
+        if not retry:
+            self.restarts = 0
+        port = PORTS.get(self.name)
+        if port and port_busy(port):
+            self.state, self.detail = "puerto ocupado", (
+                "El puerto %d ya lo usa otro programa (¿la instalación antigua como servicio?)" % port)
+            log.warning("%s: %s", self.name, self.detail)
+            return
+        self.cmd, self.env, self.detail, self.base_detail = cmd, env, detail, detail
+        self.logf = open(self.sup.logs / (self.name + ".log"), "a", buffering=1)
+        self.logf.write("\n==== %s arrancando: %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(map(str, cmd))))
+        kw = {}
+        if sys.platform.startswith("win"):
+            kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        else:
+            kw["start_new_session"] = True
+        try:
+            self.p = subprocess.Popen(cmd, stdout=self.logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                      env={**os.environ, **(env or {})}, cwd=str(self.sup.data), **kw)
+        except OSError as e:
+            self.state, self.detail = "error", str(e)
+            log.error("%s: %s", self.name, e)
+            return
+        self.state, self.started = "arrancando", time.time()
+        log.info("%s arrancado (pid %s)", self.name, self.p.pid)
+
+    def stop(self, wait=5.0):
+        self.gen += 1
+        if self.p and self.p.poll() is None:
+            self.p.terminate()
+            try:
+                self.p.wait(wait)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+                self.p.wait(2)
+        self.p = None
+        if self.logf:
+            self.logf.close()
+            self.logf = None
+        if self.state not in ("no incluido", "puerto ocupado"):
+            self.state = "parado"
+
+    def check(self):
+        """Llamado cada 2 s: actualiza el estado y reinicia si se ha caído."""
+        if not self.p:
+            return
+        rc = self.p.poll()
+        if rc is None:
+            port = PORTS.get(self.name)
+            if self.state == "arrancando" and (not port or port_busy(port)):
+                self.state = "funcionando"
+            elif self.state == "arrancando" and time.time() - self.started > 60:
+                self.state, self.detail = "error", "no responde en el puerto %s" % port
+            return
+        self.restarts += 1
+        wait = min(30, 2 * self.restarts)
+        self.state, self.detail = "error", "se ha parado (código %s); reintento en %d s" % (rc, wait)
+        log.warning("%s: %s", self.name, self.detail)
+        self.p = None
+        if self.logf:
+            self.logf.close()
+            self.logf = None
+        gen, cmd, env, detail = self.gen, self.cmd, self.env, getattr(self, 'base_detail', '')
+
+        def later():
+            time.sleep(wait)
+            if not self.sup.stopping and self.p is None and self.gen == gen:
+                self.start(cmd, env, detail, retry=True)
+        threading.Thread(target=later, daemon=True).start()
+
+
+class Supervisor:
+    def __init__(self):
+        self.res = resource_dir()
+        self.data = data_dir()
+        self.logs = self.data / "logs"
+        self.logs.mkdir(exist_ok=True)
+        self.settings = self.load_settings()
+        self.procs = {n: Proc(self, n) for n in ORDER}
+        self.adapters = []
+        self.stopping = False
+        self.netaudio = None
+
+    # ------------------------------------------------------------------ ajustes
+    def load_settings(self):
+        f = self.data / "settings.json"
+        s = {}
+        if f.exists():
+            try:
+                s = json.loads(f.read_text())
+            except ValueError:
+                s = {}
+        s.setdefault("grafana_admin_password", secrets.token_urlsafe(12))
+        s.setdefault("iface", "auto")
+        s.setdefault("subnet", "")
+        s.setdefault("retention", "7d")
+        s.setdefault("open_browser", True)
+        f.write_text(json.dumps(s, indent=2))
+        return s
+
+    # ------------------------------------------------------------------ configs
+    def write_prometheus_config(self):
+        jobs = [("dante", PORTS["dante"], "2s"), ("ravenna", PORTS["ravenna"], "2s"),
+                ("wireless", PORTS["wireless"], "1s")]
+        lines = ["global:", "  scrape_interval: 5s", "  evaluation_interval: 5s", "scrape_configs:"]
+        for job, port, iv in jobs:
+            lines += ["  - job_name: %s" % job, "    scrape_interval: %s" % iv, "    scrape_timeout: %s" % iv,
+                      "    static_configs:", "      - targets: ['127.0.0.1:%d']" % port]
+        p = self.data / "prometheus.yml"
+        p.write_text("\n".join(lines) + "\n")
+        return p
+
+    def write_grafana_config(self):
+        g = self.data / "grafana"
+        prov = g / "provisioning"
+        for sub in ("datasources", "dashboards", "plugins", "alerting", "notifiers"):
+            (prov / sub).mkdir(parents=True, exist_ok=True)
+        (prov / "datasources" / "prometheus.yml").write_text(
+            "apiVersion: 1\n"
+            "datasources:\n"
+            "  - name: Prometheus\n"
+            "    uid: prometheus\n"
+            "    type: prometheus\n"
+            "    access: proxy\n"
+            "    url: http://127.0.0.1:%d\n"
+            "    isDefault: true\n"
+            "    editable: false\n"
+            "    jsonData:\n"
+            "      timeInterval: 1s\n" % PORTS["prometheus"])
+        (prov / "dashboards" / "audio-art.yml").write_text(
+            "apiVersion: 1\n"
+            "providers:\n"
+            "  - name: audio-art\n"
+            "    folder: Audio Art\n"
+            "    type: file\n"
+            "    disableDeletion: true\n"
+            "    allowUiUpdates: true\n"
+            "    updateIntervalSeconds: 30\n"
+            "    options:\n"
+            "      path: %s\n" % dashboards_dir().as_posix())
+        plugins = self.res / "grafana-plugins"
+        home = dashboards_dir() / "home.json"
+        ini = g / "custom.ini"
+        ini.write_text(f"""
+[server]
+http_addr = 127.0.0.1
+http_port = {PORTS['grafana']}
+
+[paths]
+data = {(g / 'data').as_posix()}
+logs = {(self.logs).as_posix()}
+plugins = {(plugins if plugins.is_dir() else g / 'plugins').as_posix()}
+provisioning = {prov.as_posix()}
+
+[security]
+admin_user = admin
+admin_password = {self.settings['grafana_admin_password']}
+
+[auth.anonymous]
+enabled = true
+org_name = Main Org.
+org_role = Admin
+
+[auth]
+disable_login_form = false
+
+[users]
+default_theme = dark
+default_language = es-ES
+
+[dashboards]
+default_home_dashboard_path = {home.as_posix()}
+
+[analytics]
+reporting_enabled = false
+check_for_updates = false
+check_for_plugin_updates = false
+feedback_links_enabled = false
+
+[news]
+news_feed_enabled = false
+
+[plugins]
+preinstall_disabled = true
+allow_loading_unsigned_plugins =
+
+[log]
+mode = file
+level = warn
+""")
+        return ini
+
+    # ------------------------------------------------------------------ arranque
+    def start_prometheus(self):
+        binp = self.res / "prometheus" / exe("prometheus")
+        if not binp.exists():
+            self.procs["prometheus"].state, self.procs["prometheus"].detail = "no incluido", str(binp)
+            return
+        cfg = self.write_prometheus_config()
+        self.procs["prometheus"].start([str(binp), "--config.file=" + str(cfg),
+                                        "--storage.tsdb.path=" + str(self.data / "prometheus-data"),
+                                        "--storage.tsdb.retention.time=" + self.settings["retention"],
+                                        "--web.listen-address=127.0.0.1:%d" % PORTS["prometheus"]])
+
+    def start_grafana(self):
+        home = self.res / "grafana"
+        binp = home / "bin" / exe("grafana")
+        if not binp.exists():
+            self.procs["grafana"].state, self.procs["grafana"].detail = "no incluido", str(binp)
+            return
+        ini = self.write_grafana_config()
+        self.procs["grafana"].start([str(binp), "server", "--homepath", str(home), "--config", str(ini)],
+                                    env={"GF_PLUGINS_PREINSTALL_DISABLED": "true"})
+
+    def find_netaudio(self):
+        cands = [shutil.which("netaudio"), str(Path.home() / ".local" / "bin" / "netaudio"),
+                 "/opt/homebrew/bin/netaudio", "/usr/local/bin/netaudio"]
+        for c in cands:
+            if c and os.path.isfile(c) and os.access(c, os.X_OK):
+                return c
+        return None
+
+    def apply_adapters(self, found):
+        ips = ",".join(ip for _, ip in found)
+        names = ", ".join("%s %s" % x for x in found)
+        if not found:
+            for n in ("dante", "ravenna"):
+                self.procs[n].stop()
+                self.procs[n].state, self.procs[n].detail = "esperando", "Conecta un adaptador de red cableado con IP"
+            log.info("sin adaptadores cableados con IP; Dante y RAVENNA esperando")
+            return
+        log.info("adaptadores: %s", names)
+        dcmd = self_cmd("--run", "dante", "--interface-ip", ips)
+        if self.netaudio:
+            dcmd += ["--netaudio-cmd", self.netaudio]
+        self.procs["dante"].start(dcmd, detail=names)
+        self.procs["ravenna"].start(self_cmd("--run", "ravenna"), env={"BIND_IPS": ips}, detail=names)
+
+    def start_all(self):
+        self.netaudio = self.find_netaudio()
+        log.info("Audio Art Monitor %s · recursos %s · datos %s · netaudio %s",
+                 VERSION, self.res, self.data, self.netaudio or "no")
+        self.start_prometheus()
+        self.start_grafana()
+        wcfg = self.data / "wireless-config.json"
+        self.procs["wireless"].start(self_cmd("--run", "wireless", "-c", str(wcfg)))
+        self.adapters = netifs.wired_ips(self.settings["iface"], self.settings["subnet"])
+        self.apply_adapters(self.adapters)
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self):
+        last_net = 0.0
+        while not self.stopping:
+            for p in self.procs.values():
+                p.check()
+            if time.time() - last_net >= 5:
+                last_net = time.time()
+                found = netifs.wired_ips(self.settings["iface"], self.settings["subnet"])
+                if found != self.adapters:
+                    self.adapters = found
+                    self.apply_adapters(found)
+            time.sleep(2)
+
+    def stop_all(self):
+        self.stopping = True
+        # primero avisa a todos a la vez y luego espera (así no tarda la suma de todos)
+        for n in reversed(ORDER):
+            p = self.procs[n].p
+            if p and p.poll() is None:
+                p.terminate()
+        for n in reversed(ORDER):
+            self.procs[n].stop(wait=8.0)
+        log.info("todo parado")
+
+    # ------------------------------------------------------------------ estado
+    def status(self):
+        return {
+            "version": VERSION,
+            "adapters": [{"iface": n, "ip": ip} for n, ip in self.adapters],
+            "netaudio": self.netaudio,
+            "grafana_url": "http://localhost:%d" % PORTS["grafana"],
+            "grafana_admin_password": self.settings["grafana_admin_password"],
+            "data_dir": str(self.data),
+            "components": [{"id": n, "label": LABELS[n], "state": self.procs[n].state,
+                            "detail": self.procs[n].detail, "port": PORTS[n]} for n in ORDER],
+        }

@@ -1,0 +1,84 @@
+name: App para Mac
+
+# Construye "Audio Art Monitor" para Mac (.dmg).
+# Se lanza a mano (Actions → App para Mac → Run workflow) o al crear una etiqueta v* (publica una release).
+on:
+  workflow_dispatch:
+    inputs:
+      arquitectura:
+        description: "Qué versión construir"
+        type: choice
+        default: intel
+        options: [intel, apple-silicon, ambas]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.m.outputs.include }}
+    steps:
+      - id: m
+        run: |
+          A="${{ github.event.inputs.arquitectura || 'ambas' }}"
+          I='{"runner":"macos-15-intel","arch":"x86_64","label":"intel"}'
+          S='{"runner":"macos-15","arch":"arm64","label":"apple-silicon"}'
+          case "$A" in
+            intel) echo "include=[$I]" >> "$GITHUB_OUTPUT" ;;
+            apple-silicon) echo "include=[$S]" >> "$GITHUB_OUTPUT" ;;
+            *) echo "include=[$I,$S]" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  build:
+    needs: matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Construir
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash packaging/macos/build.sh ${{ matrix.arch }}
+      - name: Prueba rápida (arranca la app sin icono y mira el estado)
+        run: |
+          APP="build/dist/Audio Art Monitor.app/Contents/MacOS/Audio Art Monitor"
+          export AAM_DATA="$RUNNER_TEMP/aam"
+          "$APP" --headless > "$RUNNER_TEMP/app.out" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3300/api/health >/dev/null && break; sleep 2; done
+          sleep 5
+          curl -s http://127.0.0.1:9399/api/status | python3 -m json.tool
+          curl -sf http://127.0.0.1:3300/api/health
+          curl -sf "http://127.0.0.1:3300/api/search?query=" | python3 -c "import json,sys;[print('dashboard:',d['title']) for d in json.load(sys.stdin)]"
+          curl -sf "http://127.0.0.1:9390/api/v1/query?query=up" | python3 -m json.tool | head -40
+          curl -s -X POST http://127.0.0.1:9399/api/quit || true
+          sleep 5
+          cat "$RUNNER_TEMP/app.out" | tail -30
+          tail -20 "$AAM_DATA"/logs/*.log || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Audio-Art-Monitor-mac-${{ matrix.label }}
+          path: build/*.dmg
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dmg
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dmg/*.dmg

@@ -1,0 +1,27 @@
+AUDIO ART MONITOR · www.audio-art.es
+Monitor de redes Dante, RAVENNA / AES67 y sistemas inalámbricos (Shure, Sennheiser, Wisycom)
+
+INSTALAR
+1. Arrastra "Audio Art Monitor" a la carpeta Aplicaciones.
+2. La primera vez, macOS avisará de que no puede verificar el desarrollador
+   (la app todavía no está firmada por Apple). Para abrirla:
+     - macOS 12-14: clic derecho sobre la app → Abrir → Abrir.
+     - macOS 15 o posterior: intenta abrirla, ve a Ajustes del Sistema →
+       Privacidad y seguridad y pulsa "Abrir igualmente".
+   Si sigue sin abrir, en Terminal:
+     xattr -dr com.apple.quarantine "/Applications/Audio Art Monitor.app"
+3. Si macOS pregunta si la app puede buscar dispositivos en la red local, pulsa Permitir.
+
+USAR
+- Al abrirla aparece su icono en la barra de menús (arriba a la derecha) y se abren
+  los dashboards en el navegador (http://localhost:3300).
+- Conecta tus adaptadores de red cableados (USB-Ethernet...) a las redes Dante y RAVENNA:
+  los monitores los detectan solos. Los equipos inalámbricos se buscan en todas las redes.
+- Desde el icono: abrir dashboards, ver el estado de cada monitor, carpeta de registros y Salir.
+- Al salir se para todo. No se queda nada funcionando en segundo plano.
+
+OPCIONAL
+- Más detalle de Dante (canales, suscripciones): instala "netaudio"
+  (pipx install netaudio). La app lo detecta sola.
+
+Datos y registros: ~/Library/Application Support/Audio Art Monitor

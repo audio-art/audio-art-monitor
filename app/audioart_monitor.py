@@ -1,0 +1,270 @@
+"""Audio Art Monitor: app que arranca los monitores Dante, RAVENNA y Wireless con Prometheus y Grafana.
+
+    python3 app/audioart_monitor.py              -> abre la app (icono en la barra de menús del Mac)
+    python3 app/audioart_monitor.py --headless   -> sin icono (Ctrl+C para cerrar)
+    ... --run dante|ravenna|wireless [args]       -> uso interno: ejecuta un exportador
+"""
+import base64
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+for sub in ("dante", "ravenna/exporter", "wireless/exporter", "app"):
+    p = str(REPO / sub)
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+
+# ---------------------------------------------------------------- exportadores (procesos hijos)
+def run_component(name, argv):
+    if name == "dante":
+        sys.argv = ["dante_exporter", *argv]
+        import dante_exporter
+        dante_exporter.main()
+    elif name == "ravenna":
+        sys.argv = ["ravenna_exporter", *argv]
+        import ravenna_exporter
+        ravenna_exporter.main()
+    elif name == "wireless":
+        sys.argv = ["wireless_exporter", *argv]
+        import wireless_exporter
+        wireless_exporter.main()
+    else:
+        sys.exit("componente desconocido: " + name)
+
+
+# ---------------------------------------------------------------- panel de control web
+DASHBOARDS = [("Inicio", "/"), ("Wireless", "/d/audioart-wireless"),
+              ("Dante", "/d/dante-netaudio"), ("RAVENNA / AES67", "/d/ravenna-aes67")]
+
+
+def brand_file(name):
+    import supervisor
+    for d in (supervisor.resource_dir() / "brand", REPO / "wireless" / "grafana" / "brand"):
+        if (d / name).exists():
+            return d / name
+    return None
+
+
+def control_html(sup):
+    logo = brand_file("banner_small.jpg")
+    logo_src = ("data:image/jpeg;base64," + base64.b64encode(logo.read_bytes()).decode()) if logo else ""
+    g = "http://localhost:%d" % __import__("supervisor").PORTS["grafana"]
+    links = "".join('<a class="btn" href="%s%s" target="_blank">%s</a>' % (g, u, t) for t, u in DASHBOARDS)
+    return """<!doctype html><html lang="es"><head><meta charset="utf-8">
+<title>Audio Art Monitor</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#0b0c0e;color:#e6e6e6;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:24px}
+img{width:100%%;border-radius:8px;display:block;background:#010001}
+h1{font-size:20px;margin:22px 0 6px}
+.web{color:#64db1a;text-decoration:none;font-weight:600;letter-spacing:1px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.btn{background:#64db1a;color:#0b0c0e;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700}
+.btn.sec{background:#24262b;color:#e6e6e6;border:1px solid #3a3d44;cursor:pointer;font:inherit}
+.btn.quit{background:#e5484d;color:#fff;border:0;cursor:pointer;font:inherit;font-weight:700}
+table{width:100%%;border-collapse:collapse;margin-top:8px}
+td{padding:9px 8px;border-bottom:1px solid #22252a;vertical-align:top}
+.st{font-weight:700;white-space:nowrap}
+.ok{color:#64db1a}.warn{color:#f5a623}.bad{color:#e5484d}.off{color:#8a8a8a}
+.small{color:#8a8a8a;font-size:13px}
+code{background:#1b1d21;padding:1px 5px;border-radius:4px}
+</style></head><body><div class="wrap">
+<img src="%s" alt="Audio Art">
+<h1>Audio Art Monitor <span class="small" id="ver"></span></h1>
+<a class="web" href="https://www.audio-art.es" target="_blank">www.audio-art.es</a>
+<div class="btns">%s</div>
+<table id="t"></table>
+<p id="ad" class="small"></p>
+<p class="small" id="extra"></p>
+<div class="btns"><button class="btn sec" onclick="fetch('/api/logs',{method:'POST'})">Abrir carpeta de registros</button>
+<button class="btn quit" onclick="salir()">Cerrar Audio Art Monitor</button></div>
+</div>
+<script>
+const cls={"funcionando":"ok","arrancando":"warn","esperando":"warn","parado":"off","no incluido":"bad","error":"bad","puerto ocupado":"bad"};
+function esc(s){return String(s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+async function upd(){
+  try{
+    const s=await (await fetch('/api/status')).json();
+    document.getElementById('ver').textContent='v'+s.version;
+    document.getElementById('t').innerHTML=s.components.map(c=>
+      `<tr><td>${esc(c.label)}<br><span class="small">puerto ${c.port}</span></td>`+
+      `<td class="st ${cls[c.state]||''}">${esc(c.state)}</td><td class="small">${esc(c.detail)}</td></tr>`).join('');
+    document.getElementById('ad').innerHTML='Adaptadores de red cableados: '+
+      (s.adapters.length?s.adapters.map(a=>`<code>${esc(a.iface)} ${esc(a.ip)}</code>`).join(' '):'ninguno (conecta uno con IP)')+
+      '<br>netaudio: '+(s.netaudio?esc(s.netaudio):'no instalado (opcional: más detalle de Dante)');
+    document.getElementById('extra').innerHTML='Para editar dashboards en Grafana: usuario <code>admin</code>, contraseña <code>'+
+      esc(s.grafana_admin_password)+'</code>. Datos y registros en <code>'+esc(s.data_dir)+'</code>.';
+  }catch(e){document.getElementById('t').innerHTML='<tr><td class="bad">Audio Art Monitor está cerrado.</td></tr>'}
+}
+async function salir(){if(confirm('¿Cerrar Audio Art Monitor? Se para toda la monitorización.')){
+  await fetch('/api/quit',{method:'POST'}).catch(()=>{});document.body.innerHTML='<div class="wrap"><h1>Audio Art Monitor cerrado.</h1></div>'}}
+upd();setInterval(upd,2000);
+</script></body></html>""" % (logo_src, links)
+
+
+def open_path(p):
+    import subprocess
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(p)])
+    elif sys.platform.startswith("win"):
+        os.startfile(str(p))  # noqa
+    else:
+        subprocess.Popen(["xdg-open", str(p)])
+
+
+def start_control_server(sup, quit_cb):
+    import supervisor
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body, ctype="application/json"):
+            b = body.encode() if isinstance(body, str) else body
+            self.send_response(code)
+            self.send_header("Content-Type", ctype + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            if self.path == "/api/status":
+                self.send(200, json.dumps(sup.status()))
+            elif self.path in ("/", "/index.html"):
+                self.send(200, control_html(sup), "text/html")
+            else:
+                self.send(404, "{}")
+
+        def do_POST(self):
+            # Solo peticiones de la propia página (evita que otra web cierre la app)
+            origin = self.headers.get("Origin", "")
+            if origin and not origin.startswith(("http://localhost:%d" % supervisor.PORTS["control"],
+                                                 "http://127.0.0.1:%d" % supervisor.PORTS["control"])):
+                return self.send(403, "{}")
+            if self.path == "/api/quit":
+                self.send(200, "{}")
+                threading.Thread(target=quit_cb, daemon=True).start()
+            elif self.path == "/api/logs":
+                open_path(sup.logs)
+                self.send(200, "{}")
+            else:
+                self.send(404, "{}")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", supervisor.PORTS["control"]), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def open_when_ready(url, port, timeout=120):
+    import supervisor
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if supervisor.port_busy(port):
+            time.sleep(1.5)
+            webbrowser.open(url)
+            return
+        time.sleep(1)
+
+
+# ---------------------------------------------------------------- barra de menús (macOS)
+def run_menubar(sup, quit_cb, control_url, grafana_url):
+    import rumps
+
+    icon = brand_file("menubar.png") or brand_file("fav32.png")
+
+    class MenuApp(rumps.App):
+        def __init__(self):
+            super().__init__("Audio Art Monitor", title=None if icon else "AA",
+                             icon=str(icon) if icon else None, template=False, quit_button=None)
+            self.status_item = rumps.MenuItem("Arrancando…")
+            items = [rumps.MenuItem("Abrir dashboards", callback=lambda _: webbrowser.open(grafana_url + "/"))]
+            for t, u in DASHBOARDS[1:]:
+                items.append(rumps.MenuItem("   " + t, callback=lambda _, u=u: webbrowser.open(grafana_url + u)))
+            items += [None, self.status_item,
+                      rumps.MenuItem("Estado de los monitores…", callback=lambda _: webbrowser.open(control_url)),
+                      rumps.MenuItem("Carpeta de registros", callback=lambda _: open_path(sup.logs)),
+                      None,
+                      rumps.MenuItem("Visitar www.audio-art.es",
+                                     callback=lambda _: webbrowser.open("https://www.audio-art.es")),
+                      rumps.MenuItem("Salir de Audio Art Monitor", callback=self.salir, key="q")]
+            self.menu = items
+            self._timer = rumps.Timer(self.refresh, 3)
+            self._timer.start()
+
+        def refresh(self, _):
+            comps = sup.status()["components"]
+            ok = sum(1 for c in comps if c["state"] == "funcionando")
+            bad = [c["label"] for c in comps if c["state"] in ("error", "puerto ocupado", "no incluido")]
+            self.status_item.title = ("● %d de %d funcionando" % (ok, len(comps))) + (
+                "  ·  revisar: " + ", ".join(bad) if bad else "")
+
+        def salir(self, _):
+            quit_cb(exit_process=False)
+            rumps.quit_application()
+
+    MenuApp().run()
+
+
+# ---------------------------------------------------------------- principal
+def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--run":
+        return run_component(sys.argv[2], sys.argv[3:])
+
+    import supervisor
+    headless = "--headless" in sys.argv
+    control_url = "http://localhost:%d/" % supervisor.PORTS["control"]
+    grafana_url = "http://localhost:%d" % supervisor.PORTS["grafana"]
+
+    if supervisor.port_busy(supervisor.PORTS["control"]):
+        # Ya está abierta: muestra el panel y sal.
+        webbrowser.open(control_url)
+        return
+
+    sup = supervisor.Supervisor()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+                        handlers=[logging.FileHandler(sup.logs / "app.log"), logging.StreamHandler()])
+    done = threading.Event()
+    lock = threading.Lock()
+
+    def quit_cb(exit_process=True):
+        if not lock.acquire(blocking=False):
+            return
+        sup.stop_all()
+        done.set()
+        if exit_process:
+            os._exit(0)
+
+    signal.signal(signal.SIGTERM, lambda *_: quit_cb())
+    signal.signal(signal.SIGINT, lambda *_: quit_cb())
+    start_control_server(sup, quit_cb)
+    sup.start_all()
+    if sup.settings.get("open_browser", True):
+        threading.Thread(target=open_when_ready, args=(grafana_url + "/", supervisor.PORTS["grafana"]),
+                         daemon=True).start()
+
+    if not headless and sys.platform == "darwin":
+        try:
+            run_menubar(sup, quit_cb, control_url, grafana_url)
+            quit_cb()
+            return
+        except ImportError:
+            logging.warning("rumps no disponible: sin icono en la barra de menús")
+    if not headless:
+        webbrowser.open(control_url)
+    while not done.is_set():
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
