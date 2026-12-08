@@ -40,8 +40,12 @@ Grafana y Prometheus son proyectos de Grafana Labs y de la CNCF con sus propias 
 
 ## App Audio Art Monitor (en pruebas)
 
-- [`app/`](app/): la app. Arranca Prometheus, Grafana y los tres monitores; icono en la barra de menús del Mac;
-  panel de estado en http://localhost:9399. Para probarla sin empaquetar: `python3 app/audioart_monitor.py`.
-- [`packaging/`](packaging/): construcción del `.dmg` (`bash packaging/macos/build.sh`).
-- **Actions → App para Mac → Run workflow** construye el `.dmg` en GitHub y lo deja para descargar en la ejecución.
-  Al crear una etiqueta `v0.1.0` se publica como *release*.
+Una app para **Mac** y **Windows** que lo incluye todo (Prometheus, Grafana y los tres monitores), sin Docker ni Terminal:
+se abre, monitoriza y al cerrarla se para todo. Icono en la barra de menús (Mac) o junto al reloj (Windows),
+dashboards en http://localhost:3300 y panel de estado en http://localhost:9399.
+
+- [`app/`](app/): la app. Para probarla sin empaquetar: `python3 app/audioart_monitor.py`.
+- [`packaging/`](packaging/): construcción del `.dmg` (`packaging/macos/build.sh`) y del instalador de Windows
+  (`packaging/windows/build.ps1` + Inno Setup).
+- **Actions → App para Mac / App para Windows → Run workflow** construye, instala y prueba la app en GitHub y la deja
+  para descargar en la ejecución. Al crear una etiqueta `v0.1.0` se publican ambas en **Releases**.
