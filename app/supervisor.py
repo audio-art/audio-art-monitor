@@ -79,6 +79,16 @@ def exe(name):
     return name + (".exe" if sys.platform.startswith("win") else "")
 
 
+def kill_tree(p):
+    """Para un proceso y sus hijos. En Windows terminate() no avisa a los hijos (p. ej. los plugins de
+    Grafana se quedarían abiertos), así que se usa taskkill /T."""
+    if sys.platform.startswith("win"):
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True,
+                       creationflags=0x08000000)
+    else:
+        p.terminate()
+
+
 class Proc:
     """Un proceso hijo con su registro y reinicio automático."""
 
@@ -129,7 +139,7 @@ class Proc:
     def stop(self, wait=5.0):
         self.gen += 1
         if self.p and self.p.poll() is None:
-            self.p.terminate()
+            kill_tree(self.p)
             try:
                 self.p.wait(wait)
             except subprocess.TimeoutExpired:
@@ -370,7 +380,7 @@ level = warn
         for n in reversed(ORDER):
             p = self.procs[n].p
             if p and p.poll() is None:
-                p.terminate()
+                kill_tree(p)
         for n in reversed(ORDER):
             self.procs[n].stop(wait=8.0)
         log.info("todo parado")
