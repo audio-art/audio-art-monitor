@@ -89,6 +89,12 @@ jobs:
         with:
           path: dmg
           merge-multiple: true
+      # Publica en el repo público audio-art/public (solo instaladores, sin código).
+      # Necesita el secreto RELEASES_TOKEN: token fine-grained con Contents: Read and write sobre audio-art/public.
       - uses: softprops/action-gh-release@v2
         with:
+          repository: audio-art/public
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: Audio Art Monitor ${{ github.ref_name }}
           files: dmg/*.dmg

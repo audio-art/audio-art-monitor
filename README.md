@@ -48,4 +48,5 @@ dashboards en http://localhost:3300 y panel de estado en http://localhost:9399.
 - [`packaging/`](packaging/): construcción del `.dmg` (`packaging/macos/build.sh`) y del instalador de Windows
   (`packaging/windows/build.ps1` + Inno Setup).
 - **Actions → App para Mac / App para Windows → Run workflow** construye, instala y prueba la app en GitHub y la deja
-  para descargar en la ejecución. Al crear una etiqueta `v0.1.0` se publican ambas en **Releases**.
+  para descargar en la ejecución. Al crear una etiqueta `v0.1.0` se publican ambas en las Releases del repo público
+  [audio-art/public](https://github.com/audio-art/public/releases) (solo instaladores; necesita el secreto `RELEASES_TOKEN`).

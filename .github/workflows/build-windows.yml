@@ -58,7 +58,12 @@ jobs:
           name: Audio-Art-Monitor-windows
           path: build/*setup.exe
           retention-days: 30
+      # Publica en el repo público audio-art/public (solo instaladores, sin código).
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
+          repository: audio-art/public
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: Audio Art Monitor ${{ github.ref_name }}
           files: build/*setup.exe
