@@ -64,6 +64,6 @@ jobs:
         with:
           repository: audio-art/public
           token: ${{ secrets.RELEASES_TOKEN }}
-          tag_name: ${{ github.ref_name }}
+          tag_name: monitor-${{ github.ref_name }}
           name: Audio Art Monitor ${{ github.ref_name }}
           files: build/*setup.exe
