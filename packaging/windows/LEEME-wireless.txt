@@ -1,0 +1,24 @@
+AUDIO ART WIRELESS MONITOR · www.audio-art.es
+Monitor de micrófonos inalámbricos e IEM: Shure, Sennheiser y Wisycom
+(RF, calidad, audio, batería y alarmas). Solo lee de los equipos: nunca cambia nada.
+
+INSTALAR
+1. Ejecuta "Audio-Art-Wireless-Monitor-...-windows-setup.exe".
+2. Windows puede mostrar "Windows protegió su PC" (el instalador todavía no está firmado):
+   pulsa "Más información" → "Ejecutar de todas formas".
+3. Sigue el asistente. El instalador añade una regla al Firewall de Windows para que la app
+   pueda encontrar los receptores en la red.
+
+USAR
+- Al abrirla aparece su icono junto al reloj (bandeja del sistema; si no lo ves, mira en la flecha ^)
+  y se abre el dashboard en el navegador (http://localhost:3310).
+- Conecta el PC por cable a la red de control de los receptores: los encuentra solo.
+- Qué activar en los equipos:
+    Shure (AD, ULXD, QLXD, SLXD, PSM1000, Axient PSM): nada.
+    Sennheiser EW-DX / Digital 6000: "3rd party access" en Control Cockpit o WSM.
+    Sennheiser G4 / SR IEM G4: solo la red configurada.
+    Wisycom MRK980 / MTK: Ember+ activado en Wisycom Manager y en cada equipo.
+- Desde el icono: abrir el dashboard, estado, carpeta de registros y Salir. Al salir se para todo.
+- Puede convivir con la app completa "Audio Art Monitor" (usan puertos distintos).
+
+Datos y registros: %APPDATA%\Audio Art Wireless Monitor

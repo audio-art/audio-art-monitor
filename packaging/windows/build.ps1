@@ -1,15 +1,26 @@
 # Construye "Audio Art Monitor" para Windows (carpeta de la app + instalador .exe con Inno Setup).
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+#   ... build.ps1 -Edition wireless   -> edición solo Wireless ("Audio Art Wireless Monitor")
 # Necesita Python 3, internet e Inno Setup 6.
+param([string]$Edition = "full")
 $ErrorActionPreference = "Stop"
 $env:PYTHONUTF8 = "1"
 Set-Location (Join-Path $PSScriptRoot "..\..")
 $ROOT = (Get-Location).Path
 $VERSION = (Select-String -Path "$ROOT\app\supervisor.py" -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-$NAME = "Audio Art Monitor"
+if ($Edition -eq "wireless") {
+    $NAME = "Audio Art Wireless Monitor"; $FILE = "Audio-Art-Wireless-Monitor"
+    $APPID = "{{2B7E9D04-3C51-4F86-A1E2-6D0B8C4F7A19}"
+    $DASHES = @("$ROOT\dashboards\wireless.json"); $LEEME = "$ROOT\packaging\windows\LEEME-wireless.txt"
+} else {
+    $Edition = "full"
+    $NAME = "Audio Art Monitor"; $FILE = "Audio-Art-Monitor"
+    $APPID = "{{8F3C2A51-6B7E-4E0A-9C1D-AA0E5D1F2B63}"
+    $DASHES = @("$ROOT\dashboards\*.json"); $LEEME = "$ROOT\packaging\windows\LEEME.txt"
+}
 $B = "$ROOT\build"
 $BRAND = "$ROOT\wireless\grafana\brand"
-Write-Host "== $NAME $VERSION - Windows"
+Write-Host "== $NAME $VERSION - Windows - edicion $Edition"
 
 function Run($exe) {
     & $exe @args
@@ -52,13 +63,14 @@ $R = "$APP\resources"
 Write-Host "== Copiando Prometheus, Grafana, dashboards y marca"
 New-Item -ItemType Directory -Force -Path $R, "$R\dashboards", "$R\brand", "$R\licenses" | Out-Null
 Copy-Item -Recurse "$B\runtime-win\prometheus", "$B\runtime-win\grafana", "$B\runtime-win\grafana-plugins" $R
-Copy-Item "$ROOT\dashboards\*.json" "$R\dashboards\"
+Copy-Item $DASHES "$R\dashboards\"
+[IO.File]::WriteAllText("$R\edition.json", "{""edition"": ""$Edition""}")
 Copy-Item "$BRAND\banner_small.jpg", "$BRAND\fav32.png", "$BRAND\icon_256.png" "$R\brand\"
 Copy-Item "$BRAND\grafana_icon.svg", "$BRAND\fav32.png", "$BRAND\apple-touch-icon.png" "$R\grafana\public\img\" -ErrorAction SilentlyContinue
 Copy-Item "$R\grafana\LICENSE" "$R\licenses\grafana-LICENSE.txt" -ErrorAction SilentlyContinue
 Copy-Item "$R\prometheus\LICENSE" "$R\licenses\prometheus-LICENSE.txt"
 Copy-Item "$B\runtime-win\versions.json" "$R\versions.json"
-Copy-Item "$ROOT\packaging\windows\LEEME.txt" "$APP\LEEME.txt"
+Copy-Item $LEEME "$APP\LEEME.txt"
 
 Write-Host "== Aligerando Grafana"
 Run $PY packaging\trim_grafana.py "$R\grafana" "$R\grafana-plugins"
@@ -69,5 +81,5 @@ if (-not $ISCC) {
     Run choco install innosetup -y --no-progress
     $ISCC = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 }
-Run $ISCC /Q "/DAppVersion=$VERSION" "/DSourceDir=$APP" "/DOutDir=$B" "/DIconFile=$B\AudioArt.ico" "$ROOT\packaging\windows\installer.iss"
+Run $ISCC /Q "/DAppVersion=$VERSION" "/DAppName=$NAME" "/DAppId=$APPID" "/DOutBase=$FILE-$VERSION-windows-setup" "/DSourceDir=$APP" "/DOutDir=$B" "/DIconFile=$B\AudioArt.ico" "$ROOT\packaging\windows\installer.iss"
 Get-ChildItem "$B\*setup.exe" | ForEach-Object { Write-Host ("Listo: {0} ({1:N0} MB)" -f $_.FullName, ($_.Length / 1MB)) }

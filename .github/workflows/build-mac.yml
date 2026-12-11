@@ -1,7 +1,9 @@
 name: App para Mac
 
 # Construye "Audio Art Monitor" para Mac (.dmg).
-# Se lanza a mano (Actions → App para Mac → Run workflow) o al crear una etiqueta v* (publica una release).
+# Se lanza a mano (Actions → App para Mac → Run workflow) o al crear una etiqueta (publica una release):
+#   v*           -> app completa "Audio Art Monitor"           -> release monitor-vX.Y.Z
+#   wireless-v*  -> solo Wireless "Audio Art Wireless Monitor" -> release wireless-monitor-vX.Y.Z
 on:
   workflow_dispatch:
     inputs:
@@ -10,8 +12,13 @@ on:
         type: choice
         default: intel
         options: [intel, apple-silicon, ambas]
+      edicion:
+        description: "Qué app construir"
+        type: choice
+        default: completa
+        options: [completa, wireless]
   push:
-    tags: ["v*"]
+    tags: ["v*", "wireless-v*"]
 
 permissions:
   contents: write
@@ -21,9 +28,30 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.m.outputs.include }}
+      edition: ${{ steps.m.outputs.edition }}
+      app: ${{ steps.m.outputs.app }}
+      gport: ${{ steps.m.outputs.gport }}
+      pport: ${{ steps.m.outputs.pport }}
+      cport: ${{ steps.m.outputs.cport }}
+      tag: ${{ steps.m.outputs.tag }}
+      title: ${{ steps.m.outputs.title }}
     steps:
       - id: m
         run: |
+          REF="${{ github.ref_name }}"
+          if [[ "$REF" == wireless-v* || "${{ github.event.inputs.edicion }}" == "wireless" ]]; then
+            echo "edition=wireless" >> "$GITHUB_OUTPUT"
+            echo "app=Audio Art Wireless Monitor" >> "$GITHUB_OUTPUT"
+            echo "gport=3310" >> "$GITHUB_OUTPUT"; echo "pport=9392" >> "$GITHUB_OUTPUT"; echo "cport=9398" >> "$GITHUB_OUTPUT"
+            echo "tag=wireless-monitor-${REF#wireless-}" >> "$GITHUB_OUTPUT"
+            echo "title=Wireless-Monitor-audio-art ${REF#wireless-}" >> "$GITHUB_OUTPUT"
+          else
+            echo "edition=full" >> "$GITHUB_OUTPUT"
+            echo "app=Audio Art Monitor" >> "$GITHUB_OUTPUT"
+            echo "gport=3300" >> "$GITHUB_OUTPUT"; echo "pport=9390" >> "$GITHUB_OUTPUT"; echo "cport=9399" >> "$GITHUB_OUTPUT"
+            echo "tag=monitor-$REF" >> "$GITHUB_OUTPUT"
+            echo "title=Net-Monitor-audio-art $REF" >> "$GITHUB_OUTPUT"
+          fi
           A="${{ github.event.inputs.arquitectura || 'ambas' }}"
           I='{"runner":"macos-15-intel","arch":"x86_64","label":"intel"}'
           S='{"runner":"macos-15","arch":"arm64","label":"apple-silicon"}'
@@ -48,41 +76,47 @@ jobs:
       - name: Construir
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash packaging/macos/build.sh ${{ matrix.arch }}
+        run: bash packaging/macos/build.sh ${{ matrix.arch }} ${{ needs.matrix.outputs.edition }}
       - name: Prueba rápida (arranca la app sin icono y mira el estado)
+        env:
+          N: ${{ needs.matrix.outputs.app }}
+          G: ${{ needs.matrix.outputs.gport }}
+          P: ${{ needs.matrix.outputs.pport }}
+          C: ${{ needs.matrix.outputs.cport }}
         run: |
-          APP="build/dist/Audio Art Monitor.app/Contents/MacOS/Audio Art Monitor"
+          APP="build/dist/$N.app/Contents/MacOS/$N"
           export AAM_DATA="$RUNNER_TEMP/aam"
           "$APP" --headless > "$RUNNER_TEMP/app.out" 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3300/api/health >/dev/null && break; sleep 2; done
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:$G/api/health >/dev/null && break; sleep 2; done
           sleep 5
-          curl -s http://127.0.0.1:9399/api/status | python3 -m json.tool
-          curl -sf http://127.0.0.1:3300/api/health
-          curl -sf "http://127.0.0.1:3300/api/search?query=" | python3 -c "import json,sys;[print('dashboard:',d['title']) for d in json.load(sys.stdin)]"
-          curl -sf "http://127.0.0.1:9390/api/v1/query?query=up" | python3 -m json.tool | head -40
+          curl -s http://127.0.0.1:$C/api/status | python3 -m json.tool
+          curl -sf http://127.0.0.1:$G/api/health
+          curl -sf "http://127.0.0.1:$G/api/search?query=" | python3 -c "import json,sys;[print('dashboard:',d['title']) for d in json.load(sys.stdin)]"
+          curl -sf "http://127.0.0.1:$P/api/v1/query?query=up" | python3 -m json.tool | head -40
           echo "-- Consulta a Prometheus a través de Grafana (lo que hacen los dashboards):"
-          curl -s -X POST http://127.0.0.1:3300/api/ds/query -H 'Content-Type: application/json' \
+          curl -s -X POST http://127.0.0.1:$G/api/ds/query -H 'Content-Type: application/json' \
             -d '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}' \
             | tee "$RUNNER_TEMP/ds.json" | head -c 600; echo
-          curl -s http://127.0.0.1:3300/api/plugins?type=datasource | python3 -c "import json,sys;print('plugins datasource:',[p['id'] for p in json.load(sys.stdin)])"
+          curl -s http://127.0.0.1:$G/api/plugins?type=datasource | python3 -c "import json,sys;print('plugins datasource:',[p['id'] for p in json.load(sys.stdin)])"
           grep -q '"status":200' "$RUNNER_TEMP/ds.json" || { echo "ERROR: Grafana no puede consultar Prometheus"; FAIL=1; }
           for p in prometheus volkovlabs-echarts-panel; do
-            curl -sf "http://127.0.0.1:3300/api/plugins/$p/settings" >/dev/null && echo "plugin $p: OK" || { echo "ERROR: plugin $p no cargado"; FAIL=1; }
+            curl -sf "http://127.0.0.1:$G/api/plugins/$p/settings" >/dev/null && echo "plugin $p: OK" || { echo "ERROR: plugin $p no cargado"; FAIL=1; }
           done
-          curl -s -X POST http://127.0.0.1:9399/api/quit || true
+          curl -s -X POST http://127.0.0.1:$C/api/quit || true
           sleep 5
           cat "$RUNNER_TEMP/app.out" | tail -30
           tail -20 "$AAM_DATA"/logs/*.log || true
           [ -z "${FAIL:-}" ]
       - uses: actions/upload-artifact@v4
         with:
-          name: Audio-Art-Monitor-mac-${{ matrix.label }}
+          name: ${{ needs.matrix.outputs.edition }}-mac-${{ matrix.label }}
           path: build/*.dmg
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # Publica lo que se haya construido aunque una de las dos arquitecturas falle
+    if: always() && startsWith(github.ref, 'refs/tags/') && needs.matrix.result == 'success'
+    needs: [matrix, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -95,6 +129,7 @@ jobs:
         with:
           repository: audio-art/public
           token: ${{ secrets.RELEASES_TOKEN || secrets.RELEASE_TOKEN }}
-          tag_name: monitor-${{ github.ref_name }}
-          name: Net-Monitor-audio-art ${{ github.ref_name }}
+          tag_name: ${{ needs.matrix.outputs.tag }}
+          name: ${{ needs.matrix.outputs.title }}
           files: dmg/*.dmg
+          fail_on_unmatched_files: true

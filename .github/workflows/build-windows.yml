@@ -1,11 +1,18 @@
 name: App para Windows
 
 # Construye el instalador de "Audio Art Monitor" para Windows (.exe).
-# Se lanza a mano (Actions → App para Windows → Run workflow) o al crear una etiqueta v* (lo añade a la release).
+# Se lanza a mano (Actions → App para Windows → Run workflow) o al crear una etiqueta (lo añade a la release):
+#   v* -> app completa "Audio Art Monitor" · wireless-v* -> solo Wireless "Audio Art Wireless Monitor"
 on:
   workflow_dispatch:
+    inputs:
+      edicion:
+        description: "Qué app construir"
+        type: choice
+        default: completa
+        options: [completa, wireless]
   push:
-    tags: ["v*"]
+    tags: ["v*", "wireless-v*"]
 
 permissions:
   contents: write
@@ -13,7 +20,20 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      EDITION: ${{ (startsWith(github.ref_name, 'wireless-v') || github.event.inputs.edicion == 'wireless') && 'wireless' || 'full' }}
     steps:
+      - name: Edición, puertos y nombre de la release
+        shell: bash
+        run: |
+          REF="${{ github.ref_name }}"
+          if [ "$EDITION" = wireless ]; then
+            { echo "N=Audio Art Wireless Monitor"; echo "G=3310"; echo "C=9398"
+              echo "REL_TAG=wireless-monitor-${REF#wireless-}"; echo "REL_NAME=Wireless-Monitor-audio-art ${REF#wireless-}"; } >> "$GITHUB_ENV"
+          else
+            { echo "N=Audio Art Monitor"; echo "G=3300"; echo "C=9399"
+              echo "REL_TAG=monitor-$REF"; echo "REL_NAME=Net-Monitor-audio-art $REF"; } >> "$GITHUB_ENV"
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -21,7 +41,7 @@ jobs:
       - name: Construir
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Edition $env:EDITION
       - name: Prueba rápida (instala en silencio, arranca la app sin icono y comprueba)
         shell: pwsh
         run: |
@@ -29,41 +49,41 @@ jobs:
           Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\AAM" -Wait
           Get-ChildItem C:\AAM | Format-Table Name
           $env:AAM_DATA = "$env:RUNNER_TEMP\aam"
-          Start-Process "C:\AAM\Audio Art Monitor.exe" -ArgumentList "--headless"
+          Start-Process "C:\AAM\$env:N.exe" -ArgumentList "--headless"
           try {
             for ($i = 0; $i -lt 90; $i++) {
-              try { Invoke-RestMethod http://127.0.0.1:3300/api/health | Out-Null; break } catch { Start-Sleep 2 }
+              try { Invoke-RestMethod http://127.0.0.1:$($env:G)/api/health | Out-Null; break } catch { Start-Sleep 2 }
             }
             Start-Sleep 10
-            $st = Invoke-RestMethod http://127.0.0.1:9399/api/status
+            $st = Invoke-RestMethod http://127.0.0.1:$($env:C)/api/status
             $st.components | Format-Table id, state, detail
             "Adaptadores: " + (($st.adapters | ForEach-Object { $_.iface + " " + $_.ip }) -join ", ")
-            (Invoke-RestMethod "http://127.0.0.1:3300/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
+            (Invoke-RestMethod "http://127.0.0.1:$($env:G)/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
             $body = '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}'
-            $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3300/api/ds/query -ContentType "application/json" -Body $body
+            $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:$($env:G)/api/ds/query -ContentType "application/json" -Body $body
             $j = $r | ConvertTo-Json -Depth 3 -Compress; $j.Substring(0, [Math]::Min(200, $j.Length))
             foreach ($p in "prometheus", "volkovlabs-echarts-panel") {
-              try { Invoke-RestMethod "http://127.0.0.1:3300/api/plugins/$p/settings" | Out-Null; "plugin ${p}: OK" } catch { throw "plugin $p no cargado" }
+              try { Invoke-RestMethod "http://127.0.0.1:$($env:G)/api/plugins/$p/settings" | Out-Null; "plugin ${p}: OK" } catch { throw "plugin $p no cargado" }
             }
             if ($r.results.A.status -ne 200) { throw "Grafana no puede consultar Prometheus" }
             if (($st.components | Where-Object { ($_.id -in @("prometheus","grafana","wireless")) -and ($_.state -ne "funcionando") })) { throw "Algún componente no está funcionando" }
           } finally {
-            try { Invoke-RestMethod -Method Post http://127.0.0.1:9399/api/quit | Out-Null } catch {}
+            try { Invoke-RestMethod -Method Post http://127.0.0.1:$($env:C)/api/quit | Out-Null } catch {}
             Start-Sleep 8
             Get-ChildItem "$env:AAM_DATA\logs" | ForEach-Object { "---- " + $_.Name; Get-Content $_.FullName -Tail 25 }
             "Procesos que siguen abiertos:"; Get-Process | Where-Object { $_.Path -like "C:\AAM\*" } | Format-Table Name, Id
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Audio-Art-Monitor-windows
+          name: ${{ env.EDITION }}-windows
           path: build/*setup.exe
           retention-days: 30
       # Publica en el repo público audio-art/public (solo instaladores, sin código).
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           repository: audio-art/public
           token: ${{ secrets.RELEASES_TOKEN || secrets.RELEASE_TOKEN }}
-          tag_name: monitor-${{ github.ref_name }}
-          name: Net-Monitor-audio-art ${{ github.ref_name }}
+          tag_name: ${{ env.REL_TAG }}
+          name: ${{ env.REL_NAME }}
           files: build/*setup.exe

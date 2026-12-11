@@ -1,0 +1,32 @@
+AUDIO ART WIRELESS MONITOR · www.audio-art.es
+Monitor de micrófonos inalámbricos e IEM: Shure, Sennheiser y Wisycom
+(RF, calidad, audio, batería y alarmas). Solo lee de los equipos: nunca cambia nada.
+
+INSTALAR
+1. Arrastra "Audio Art Wireless Monitor" a la carpeta Aplicaciones.
+2. La primera vez, macOS avisará de que no puede verificar el desarrollador
+   (la app todavía no está firmada por Apple). Para abrirla:
+     - macOS 12-14: clic derecho sobre la app → Abrir → Abrir.
+     - macOS 15 o posterior: intenta abrirla, ve a Ajustes del Sistema →
+       Privacidad y seguridad y pulsa "Abrir igualmente".
+   Si sigue sin abrir, en Terminal:
+     xattr -dr com.apple.quarantine "/Applications/Audio Art Wireless Monitor.app"
+3. Cuando macOS pregunte si la app puede buscar dispositivos en la red local, pulsa Permitir
+   (sin ese permiso no encuentra los receptores).
+
+USAR
+- Al abrirla aparece su icono en la barra de menús (arriba a la derecha) y se abre
+  el dashboard en el navegador (http://localhost:3310).
+- Conecta el Mac por cable a la red de control de los receptores: los encuentra solo,
+  igual que Wireless Workbench, WSM o Wisycom Manager (no hace falta escribir IPs).
+  La Wi-Fi no se usa para buscar equipos.
+- Qué activar en los equipos:
+    Shure (AD, ULXD, QLXD, SLXD, PSM1000, Axient PSM): nada.
+    Sennheiser EW-DX / Digital 6000: "3rd party access" en Control Cockpit o WSM.
+    Sennheiser G4 / SR IEM G4: solo la red configurada.
+    Wisycom MRK980 / MTK: Ember+ activado en Wisycom Manager y en cada equipo.
+- Desde el icono: abrir el dashboard, ver el estado, carpeta de registros y Salir.
+- Al salir se para todo. No se queda nada funcionando en segundo plano.
+- Puede convivir con la app completa "Audio Art Monitor" (usan puertos distintos).
+
+Datos y registros: ~/Library/Application Support/Audio Art Wireless Monitor

@@ -4,11 +4,19 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-#define AppName "Audio Art Monitor"
-#define AppExe "Audio Art Monitor.exe"
+#ifndef AppName
+  #define AppName "Audio Art Monitor"
+#endif
+#ifndef AppId
+  #define AppId "{{8F3C2A51-6B7E-4E0A-9C1D-AA0E5D1F2B63}"
+#endif
+#ifndef OutBase
+  #define OutBase "Audio-Art-Monitor-" + AppVersion + "-windows-setup"
+#endif
+#define AppExe AppName + ".exe"
 
 [Setup]
-AppId={{8F3C2A51-6B7E-4E0A-9C1D-AA0E5D1F2B63}
+AppId={#AppId}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -19,7 +27,7 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir={#OutDir}
-OutputBaseFilename=Audio-Art-Monitor-{#AppVersion}-windows-setup
+OutputBaseFilename={#OutBase}
 SetupIconFile={#IconFile}
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/ultra64

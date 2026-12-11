@@ -50,3 +50,13 @@ dashboards en http://localhost:3300 y panel de estado en http://localhost:9399.
 - **Actions → App para Mac / App para Windows → Run workflow** construye, instala y prueba la app en GitHub y la deja
   para descargar en la ejecución. Al crear una etiqueta `v0.1.0` se publican ambas en las Releases del repo público
   [audio-art/public](https://github.com/audio-art/public/releases) (solo instaladores; necesita el secreto `RELEASES_TOKEN`).
+
+### Edición solo Wireless: "Audio Art Wireless Monitor"
+
+La misma app con solo Prometheus, Grafana y el monitor Wireless (sin Dante ni RAVENNA). Tiene su propio nombre,
+carpeta de datos y puertos (dashboard en http://localhost:3310, estado en http://localhost:9398), así que puede
+instalarse y abrirse a la vez que la app completa.
+
+- Construir: `bash packaging/macos/build.sh x86_64 wireless` · `build.ps1 -Edition wireless`, o en Actions con *edicion = wireless*.
+- Publicar: etiqueta `wireless-vX.Y.Z` → release `wireless-monitor-vX.Y.Z` ("Wireless-Monitor-audio-art") en audio-art/public.
+- Para probarla sin empaquetar: `AAM_EDITION=wireless python3 app/audioart_monitor.py`.

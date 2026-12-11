@@ -67,8 +67,13 @@ def run_component(name, argv):
 
 
 # ---------------------------------------------------------------- panel de control web
-DASHBOARDS = [("Inicio", "/"), ("Wireless", "/d/audioart-wireless"),
-              ("Dante", "/d/dante-netaudio"), ("RAVENNA / AES67", "/d/ravenna-aes67")]
+def dashboards():
+    """(título, ruta) de los dashboards. El primero es el que abre «Abrir dashboards»."""
+    import supervisor
+    if supervisor.EDITION == "wireless":
+        return [("Monitor Wireless", "/d/audioart-wireless")]
+    return [("Inicio", "/"), ("Wireless", "/d/audioart-wireless"),
+            ("Dante", "/d/dante-netaudio"), ("RAVENNA / AES67", "/d/ravenna-aes67")]
 
 
 def brand_file(name):
@@ -83,8 +88,8 @@ def control_html(sup):
     logo = brand_file("banner_small.jpg")
     logo_src = ("data:image/jpeg;base64," + base64.b64encode(logo.read_bytes()).decode()) if logo else ""
     g = "http://localhost:%d" % __import__("supervisor").PORTS["grafana"]
-    links = "".join('<a class="btn" href="%s%s" target="_blank">%s</a>' % (g, u, t) for t, u in DASHBOARDS)
-    return """<!doctype html><html lang="es"><head><meta charset="utf-8">
+    links = "".join('<a class="btn" href="%s%s" target="_blank">%s</a>' % (g, u, t) for t, u in dashboards())
+    html = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <title>Audio Art Monitor</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{margin:0;background:#0b0c0e;color:#e6e6e6;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -123,7 +128,7 @@ async function upd(){
     document.getElementById('t').innerHTML=s.components.map(c=>
       `<tr><td>${esc(c.label)}<br><span class="small">puerto ${c.port}</span></td>`+
       `<td class="st ${cls[c.state]||''}">${esc(c.state)}</td><td class="small">${esc(c.detail)}</td></tr>`).join('');
-    document.getElementById('ad').innerHTML='Adaptadores de red cableados: '+
+    document.getElementById('ad').innerHTML=s.edition==='wireless'?'Los equipos inalámbricos se buscan solos en todas las redes cableadas.':'Adaptadores de red cableados: '+
       (s.adapters.length?s.adapters.map(a=>`<code>${esc(a.iface)} ${esc(a.ip)}</code>`).join(' '):'ninguno (conecta uno con IP)')+
       '<br>netaudio: '+(s.netaudio?esc(s.netaudio):'no instalado (opcional: más detalle de Dante)');
     document.getElementById('extra').innerHTML='Para editar dashboards en Grafana: usuario <code>admin</code>, contraseña <code>'+
@@ -134,6 +139,7 @@ async function salir(){if(confirm('¿Cerrar Audio Art Monitor? Se para toda la m
   await fetch('/api/quit',{method:'POST'}).catch(()=>{});document.body.innerHTML='<div class="wrap"><h1>Audio Art Monitor cerrado.</h1></div>'}}
 upd();setInterval(upd,2000);
 </script></body></html>""" % (logo_src, links)
+    return html.replace("Audio Art Monitor", __import__("supervisor").APP_NAME)
 
 
 def open_path(p):
@@ -204,16 +210,18 @@ def open_when_ready(url, port, timeout=120):
 # ---------------------------------------------------------------- barra de menús (macOS)
 def run_menubar(sup, quit_cb, control_url, grafana_url):
     import rumps
+    import supervisor
 
     icon = brand_file("menubar.png") or brand_file("fav32.png")
 
     class MenuApp(rumps.App):
         def __init__(self):
-            super().__init__("Audio Art Monitor", title=None if icon else "AA",
+            super().__init__(supervisor.APP_NAME, title=None if icon else "AA",
                              icon=str(icon) if icon else None, template=False, quit_button=None)
             self.status_item = rumps.MenuItem("Arrancando…")
-            items = [rumps.MenuItem("Abrir dashboards", callback=lambda _: webbrowser.open(grafana_url + "/"))]
-            for t, u in DASHBOARDS[1:]:
+            dash = dashboards()
+            items = [rumps.MenuItem("Abrir dashboards", callback=lambda _: webbrowser.open(grafana_url + dash[0][1]))]
+            for t, u in dash[1:]:
                 items.append(rumps.MenuItem("   " + t, callback=lambda _, u=u: webbrowser.open(grafana_url + u)))
             items += [None, self.status_item,
                       rumps.MenuItem("Estado de los monitores…", callback=lambda _: webbrowser.open(control_url)),
@@ -221,7 +229,7 @@ def run_menubar(sup, quit_cb, control_url, grafana_url):
                       None,
                       rumps.MenuItem("Visitar www.audio-art.es",
                                      callback=lambda _: webbrowser.open("https://www.audio-art.es")),
-                      rumps.MenuItem("Salir de Audio Art Monitor", callback=self.salir, key="q")]
+                      rumps.MenuItem("Salir de " + supervisor.APP_NAME, callback=self.salir, key="q")]
             self.menu = items
             self._timer = rumps.Timer(self.refresh, 3)
             self._timer.start()
@@ -243,6 +251,7 @@ def run_menubar(sup, quit_cb, control_url, grafana_url):
 # ---------------------------------------------------------------- bandeja del sistema (Windows)
 def run_tray(sup, quit_cb, control_url, grafana_url):
     import pystray
+    import supervisor
     from PIL import Image
 
     icon_file = brand_file("icon_256.png") or brand_file("fav32.png")
@@ -261,16 +270,17 @@ def run_tray(sup, quit_cb, control_url, grafana_url):
         quit_cb(exit_process=False)
         icon.stop()
 
-    items = [pystray.MenuItem("Abrir dashboards", opener(grafana_url + "/"), default=True)]
-    items += [pystray.MenuItem("   " + t, opener(grafana_url + u)) for t, u in DASHBOARDS[1:]]
+    dash = dashboards()
+    items = [pystray.MenuItem("Abrir dashboards", opener(grafana_url + dash[0][1]), default=True)]
+    items += [pystray.MenuItem("   " + t, opener(grafana_url + u)) for t, u in dash[1:]]
     items += [pystray.Menu.SEPARATOR,
               pystray.MenuItem(status_text, None, enabled=False),
               pystray.MenuItem("Estado de los monitores…", opener(control_url)),
               pystray.MenuItem("Carpeta de registros", lambda icon, item: open_path(sup.logs)),
               pystray.Menu.SEPARATOR,
               pystray.MenuItem("Visitar www.audio-art.es", opener("https://www.audio-art.es")),
-              pystray.MenuItem("Salir de Audio Art Monitor", salir)]
-    icon = pystray.Icon("AudioArtMonitor", image, "Audio Art Monitor", pystray.Menu(*items))
+              pystray.MenuItem("Salir de " + supervisor.APP_NAME, salir)]
+    icon = pystray.Icon(supervisor.APP_NAME.replace(" ", ""), image, supervisor.APP_NAME, pystray.Menu(*items))
 
     def refresher():
         while icon.visible or not sup.stopping:
@@ -318,7 +328,7 @@ def main():
     start_control_server(sup, quit_cb)
     sup.start_all()
     if sup.settings.get("open_browser", True):
-        threading.Thread(target=open_when_ready, args=(grafana_url + "/", supervisor.PORTS["grafana"]),
+        threading.Thread(target=open_when_ready, args=(grafana_url + dashboards()[0][1], supervisor.PORTS["grafana"]),
                          daemon=True).start()
 
     if not headless and sys.platform == "darwin":

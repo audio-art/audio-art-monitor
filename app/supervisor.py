@@ -1,6 +1,7 @@
 """Arranca, vigila y para todas las piezas de Audio Art Monitor.
 
-Piezas: Prometheus, Grafana y los exportadores Dante, RAVENNA y Wireless.
+Piezas: Prometheus, Grafana y los exportadores Dante, RAVENNA y Wireless
+(en la edición Wireless, solo Prometheus, Grafana y el exportador Wireless).
 Dante y RAVENNA se reinician con la lista de adaptadores cableados cada vez que cambia.
 """
 import json
@@ -17,13 +18,27 @@ from pathlib import Path
 
 import netifs
 
-APP_NAME = "Audio Art Monitor"
 VERSION = "0.1.0"
-PORTS = {"grafana": 3300, "prometheus": 9390, "control": 9399,
-         "dante": 9101, "ravenna": 9877, "wireless": 9878}
 LABELS = {"grafana": "Grafana (dashboards)", "prometheus": "Prometheus (datos)",
           "dante": "Monitor Dante", "ravenna": "Monitor RAVENNA / AES67", "wireless": "Monitor Wireless"}
-ORDER = ["prometheus", "grafana", "dante", "ravenna", "wireless"]
+
+# Ediciones: la app completa y la versión solo Wireless. Cada una con su nombre, carpeta de datos y
+# puertos propios, para que se puedan instalar y abrir las dos a la vez en el mismo ordenador.
+EDITIONS = {
+    "full": {
+        "name": "Audio Art Monitor",
+        "order": ["prometheus", "grafana", "dante", "ravenna", "wireless"],
+        "ports": {"grafana": 3300, "prometheus": 9390, "control": 9399,
+                  "dante": 9101, "ravenna": 9877, "wireless": 9878},
+        "home": "home.json",
+    },
+    "wireless": {
+        "name": "Audio Art Wireless Monitor",
+        "order": ["prometheus", "grafana", "wireless"],
+        "ports": {"grafana": 3310, "prometheus": 9392, "control": 9398, "wireless": 9879},
+        "home": "wireless.json",
+    },
+}
 
 log = logging.getLogger("supervisor")
 APP_DIR = Path(__file__).resolve().parent
@@ -45,6 +60,23 @@ def resource_dir():
     return REPO_DIR / "build" / "runtime"
 
 
+def detect_edition():
+    """La edición la fija el empaquetado (resources/edition.json); AAM_EDITION la cambia para pruebas."""
+    e = os.environ.get("AAM_EDITION", "")
+    if not e:
+        try:
+            e = json.loads((resource_dir() / "edition.json").read_text(encoding="utf-8")).get("edition", "")
+        except (OSError, ValueError):
+            e = ""
+    return e if e in EDITIONS else "full"
+
+
+EDITION = detect_edition()
+APP_NAME = EDITIONS[EDITION]["name"]
+ORDER = EDITIONS[EDITION]["order"]
+PORTS = EDITIONS[EDITION]["ports"]
+
+
 def dashboards_dir():
     d = resource_dir() / "dashboards"
     return d if d.is_dir() else REPO_DIR / "dashboards"
@@ -58,7 +90,7 @@ def data_dir():
     elif sys.platform.startswith("win"):
         p = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
     else:
-        p = Path.home() / ".local" / "share" / "audio-art-monitor"
+        p = Path.home() / ".local" / "share" / APP_NAME.lower().replace(" ", "-")
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -212,8 +244,8 @@ class Supervisor:
 
     # ------------------------------------------------------------------ configs
     def write_prometheus_config(self):
-        jobs = [("dante", PORTS["dante"], "2s"), ("ravenna", PORTS["ravenna"], "2s"),
-                ("wireless", PORTS["wireless"], "1s")]
+        iv = {"dante": "2s", "ravenna": "2s", "wireless": "1s"}
+        jobs = [(n, PORTS[n], iv[n]) for n in ORDER if n in iv]
         lines = ["global:", "  scrape_interval: 5s", "  evaluation_interval: 5s", "scrape_configs:"]
         for job, port, iv in jobs:
             lines += ["  - job_name: %s" % job, "    scrape_interval: %s" % iv, "    scrape_timeout: %s" % iv,
@@ -252,7 +284,7 @@ class Supervisor:
             "    options:\n"
             "      path: %s\n" % dashboards_dir().as_posix(), encoding="utf-8")
         plugins = self.res / "grafana-plugins"
-        home = dashboards_dir() / "home.json"
+        home = dashboards_dir() / EDITIONS[EDITION]["home"]
         ini = g / "custom.ini"
         ini.write_text(f"""
 [server]
@@ -334,6 +366,8 @@ level = warn
         return None
 
     def apply_adapters(self, found):
+        if "dante" not in self.procs:      # edición Wireless: el monitor busca los equipos por su cuenta
+            return
         ips = ",".join(ip for _, ip in found)
         names = ", ".join("%s %s" % x for x in found)
         if not found:
@@ -350,13 +384,14 @@ level = warn
         self.procs["ravenna"].start(self_cmd("--run", "ravenna"), env={"BIND_IPS": ips}, detail=names)
 
     def start_all(self):
-        self.netaudio = self.find_netaudio()
-        log.info("Audio Art Monitor %s · recursos %s · datos %s · netaudio %s",
-                 VERSION, self.res, self.data, self.netaudio or "no")
+        self.netaudio = self.find_netaudio() if "dante" in self.procs else None
+        log.info("%s %s · edición %s · recursos %s · datos %s · netaudio %s",
+                 APP_NAME, VERSION, EDITION, self.res, self.data, self.netaudio or "no")
         self.start_prometheus()
         self.start_grafana()
         wcfg = self.data / "wireless-config.json"
-        self.procs["wireless"].start(self_cmd("--run", "wireless", "-c", str(wcfg)))
+        self.procs["wireless"].start(self_cmd("--run", "wireless", "-c", str(wcfg),
+                                              "--port", str(PORTS["wireless"])))
         self.adapters = netifs.wired_ips(self.settings["iface"], self.settings["subnet"])
         self.apply_adapters(self.adapters)
         threading.Thread(target=self.watch, daemon=True).start()
@@ -389,6 +424,8 @@ level = warn
     def status(self):
         return {
             "version": VERSION,
+            "app_name": APP_NAME,
+            "edition": EDITION,
             "adapters": [{"iface": n, "ip": ip} for n, ip in self.adapters],
             "netaudio": self.netaudio,
             "grafana_url": "http://localhost:%d" % PORTS["grafana"],
