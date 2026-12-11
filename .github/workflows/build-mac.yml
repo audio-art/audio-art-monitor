@@ -96,5 +96,5 @@ jobs:
           repository: audio-art/public
           token: ${{ secrets.RELEASES_TOKEN || secrets.RELEASE_TOKEN }}
           tag_name: monitor-${{ github.ref_name }}
-          name: Audio Art Monitor ${{ github.ref_name }}
+          name: Net-Monitor-audio-art ${{ github.ref_name }}
           files: dmg/*.dmg
