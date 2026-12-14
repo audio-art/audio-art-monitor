@@ -452,7 +452,7 @@
       "id": 6,
       "type": "stat",
       "title": "Batería mínima",
-      "description": "",
+      "description": "Batería más baja de los transmisores encendidos, en %",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -469,7 +469,7 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "min(wireless_tx_battery_minutes{vendor=~\"$vendor\",device=~\"$device\"})",
+          "expr": "min(wireless_tx_battery_percent{vendor=~\"$vendor\",device=~\"$device\"})",
           "refId": "A",
           "legendFormat": "",
           "range": false,
@@ -479,7 +479,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "m",
+          "unit": "percent",
           "decimals": 0,
           "color": {
             "mode": "thresholds"
@@ -497,11 +497,11 @@
               },
               {
                 "color": "#f5a623",
-                "value": 30
+                "value": 20
               },
               {
                 "color": "#64db1a",
-                "value": 60
+                "value": 40
               }
             ]
           },

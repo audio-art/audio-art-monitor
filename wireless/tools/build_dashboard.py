@@ -167,9 +167,10 @@ def build():
         ("Canales con transmisor", 'count(wireless_tx_present{%s} == 1) or vector(0)' % SEL,
          [{"color": "#555", "value": None}, {"color": GREEN, "value": 1}], "short", ""),
         ("Alarmas activas", alarm_count, [{"color": GREEN, "value": None}, {"color": RED, "value": 1}], "short", ""),
-        ("Batería mínima", 'min(wireless_tx_battery_minutes{%s})' % SEL,
-         [{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0}, {"color": ORANGE, "value": 30},
-          {"color": GREEN, "value": 60}], "m", "—"),
+        # en % (todos los equipos dan porcentaje; los minutos solo con batería recargable)
+        ("Batería mínima", 'min(wireless_tx_battery_percent{%s})' % SEL,
+         [{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0}, {"color": ORANGE, "value": 20},
+          {"color": GREEN, "value": 40}], "percent", "—"),
         ("Peor RF (canales activos)",
          'min(max by (%s) (wireless_rf_level_dbm{%s}) unless on (key) (wireless_tx_present == 0))' % (BY, SEL),
          [{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": -1000}, {"color": ORANGE, "value": -85},
