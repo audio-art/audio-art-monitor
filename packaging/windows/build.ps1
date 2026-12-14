@@ -99,6 +99,7 @@ Copy-Item $LEEME "$APP\LEEME.txt"
 
 Write-Host "== Aligerando Grafana"
 Run $PY packaging\trim_grafana.py "$R\grafana" "$R\grafana-plugins"
+Run $PY packaging\verify_plugins.py "$R\grafana-plugins"
 
 Write-Host "== Instalador (Inno Setup)"
 $ISCC = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

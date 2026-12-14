@@ -98,6 +98,7 @@ cp "$B/runtime/versions.json" "$R/versions.json"
 
 echo "== Aligerando Grafana"
 python3 packaging/trim_grafana.py "$R/grafana" "$R/grafana-plugins"
+python3 packaging/verify_plugins.py "$R/grafana-plugins"
 
 chmod -R u+w "$APP"
 
