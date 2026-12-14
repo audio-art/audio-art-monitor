@@ -119,8 +119,25 @@ def norm_clock_id(s):
     return re.sub(r"[^0-9a-f]", "", (s or "").lower())
 
 
+lawo = None      # LawoMonitor (equipos Lawo por Ember+), si está disponible
+
+
+def lawo_device_for_ip(ip):
+    if lawo is None or not ip:
+        return None
+    for d in lawo.snapshot():
+        if ip in d.all_ips():
+            return d
+    return None
+
+
 def name_for_ip(ip):
     d = devices.get(ip)
+    if d and d.get("source") != "ptp":
+        return d["name"]
+    ld = lawo_device_for_ip(ip)
+    if ld is not None:
+        return ld.name
     return d["name"] if d else ""
 
 
@@ -239,6 +256,7 @@ def parse_sdp(text):
             "rate": "", "channels": "", "ptime": "", "ref_gm": "", "ref_domain": "",
             "refclk": "", "session_id": ""}
     media_seen = False
+    mcast_media = False
     for raw in text.splitlines():
         line = raw.strip()
         if len(line) < 2 or line[1] != "=":
@@ -253,8 +271,9 @@ def parse_sdp(text):
                 info["origin_ip"] = p[5]
         elif k == "c":
             p = v.split()
-            if len(p) >= 3 and (not info["mcast"] or media_seen):
+            if len(p) >= 3 and (not info["mcast"] or (media_seen and not mcast_media)):
                 info["mcast"] = p[2].split("/")[0]
+                mcast_media = media_seen
         elif k == "m":
             media_seen = True
             p = v.split()
@@ -297,10 +316,10 @@ def upsert_stream(sdp_info, source, sender_ip):
     st["origin_ip"] = origin
     st["sources"].add(source)
     st["last_seen"] = now()
-    if origin and origin not in devices:
+    if origin and origin not in devices and lawo_device_for_ip(origin) is None:
         devices[origin] = {"name": origin, "ip": origin, "source": source,
                            "last_seen": now(), "first_seen": now()}
-    elif origin:
+    elif origin in devices:
         devices[origin]["last_seen"] = now()
 
 
@@ -914,9 +933,10 @@ def gm_name(gm_id, domain):
     for s in ptp_sources.values():
         if s["domain"] == domain and s["gm_id"] == gm_id and s["steps_removed"] == 0:
             return name_for_ip(s["src_ip"]) or s["src_ip"], s["src_ip"]
+    lname = lawo.name_for_clock(gm_id) if lawo is not None else ""
     for s in ptp_sources.values():
         if s["domain"] == domain and s["gm_id"] == gm_id:
-            who = clock_vendor(gm_id) or "Grandmaster"
+            who = lname or clock_vendor(gm_id) or "Grandmaster"
             return "%s (vía boundary clock %s)" % (who, s["src_ip"]), ""
     return "", ""
 
@@ -984,7 +1004,9 @@ def render_metrics():
         h("aes67_device_info", "gauge", "Equipos RAVENNA/AES67 (1 = online, 0 = offline)")
         for d in sorted(devices.values(), key=lambda d: d["name"].lower()):
             online = 1 if t - d["last_seen"] <= DEVICE_TIMEOUT else 0
-            n_streams = sum(1 for s in streams.values() if s["origin_ip"] == d["ip"])
+            ld = lawo_device_for_ip(d["ip"]) if d.get("source") == "ember" else None
+            dips = ld.all_ips() if ld is not None else {d["ip"]}
+            n_streams = sum(1 for s in streams.values() if s["origin_ip"] in dips)
             out.append("aes67_device_info" + labels(
                 name=d["name"], ip=d["ip"], host=d.get("host", ""), source=d["source"],
                 tx_streams=n_streams) + f" {online}")
@@ -1037,9 +1059,93 @@ def render_metrics():
         h("ravenna_capture_packets_total", "counter", "Paquetes PTP/SAP/mDNS leídos por captura directa")
         for ifc, st in sorted(capture.state.items()):
             out.append("ravenna_capture_packets_total" + labels(iface=ifc) + " %d" % st["packets"])
+        render_lawo(out, h)
         h("aes67_exporter_uptime_seconds", "gauge", "Tiempo en marcha del exportador")
         out.append(f"aes67_exporter_uptime_seconds {t - START:.0f}")
     return "\n".join(out) + "\n"
+
+
+def lawo_on_device(ip, name, product):
+    ld = lawo_device_for_ip(ip)
+    others = (ld.all_ips() - {ip}) if ld is not None else set()
+    with lock:
+        for o in others:
+            if o in devices and devices[o].get("name") == o:
+                del devices[o]
+        d = devices.get(ip)
+        if d is None:
+            log.info("Nuevo equipo Lawo '%s' (%s, %s)", name, product, ip)
+            d = devices[ip] = {"first_seen": now()}
+        d.update({"name": name, "ip": ip, "source": "ember", "host": product, "last_seen": now()})
+
+
+def lawo_on_sdp(sdp, sender_ip):
+    info = parse_sdp(sdp)
+    if not info["mcast"]:
+        return
+    with lock:
+        upsert_stream(info, "ember", sender_ip)
+
+
+def render_lawo(out, h):
+    """Métricas de los equipos Lawo leídos por Ember+ (se llama con `lock` tomado)."""
+    if lawo is None:
+        return
+    t = now()
+    devs = lawo.snapshot()
+    h("lawo_device_info", "gauge", "Equipos Lawo por Ember+ (1 = conectado)")
+    for d in devs:
+        i = d.ident()
+        out.append("lawo_device_info" + labels(
+            name=d.name, product=i["product"], version=i["version"], serial=i["serial"], ip=d.ip,
+            ips=",".join(sorted(d.all_ips())), port=d.port) + " %d" % (1 if d.connected else 0))
+    h("lawo_ptp_sync", "gauge",
+      "PTP de cada equipo Lawo: 1 = sincronizado con el grandmaster de la red, 0 = no, -1 = desconocido")
+    h_off = []
+    h_ports = []
+    for d in devs:
+        if not d.connected:
+            continue
+        dom = 0
+        try:
+            dom = int(d.vals.get("ptp/config/domain_number", 0))
+        except (TypeError, ValueError):
+            pass
+        p = d.ptp(ptp_current_gm.get(dom))
+        gm_label = (lawo.name_for_clock(p["gm_id"]) or clock_vendor(p["gm_id"])) if p["gm_id"] else ""
+        out.append("lawo_ptp_sync" + labels(device=d.name, mode=p["mode"], gm_id=p["gm_id"],
+                                            gm_name=gm_label, detail=p["detail"]) + " %d" % p["ok"])
+        if p["offset_s"] is not None:
+            h_off.append("lawo_ptp_offset_seconds" + labels(device=d.name) + " %.9f" % p["offset_s"])
+        for pt in p["ports"]:
+            h_ports.append("lawo_ptp_port_state" + labels(
+                device=d.name, port=pt["port"], state=pt["state_name"], gm_id=pt["gm_id"],
+                master_ip=pt["master_ip"]) + " %d" % pt["state"])
+    h("lawo_ptp_offset_seconds", "gauge", "Desviación PTP que informa el equipo Lawo")
+    out.extend(h_off)
+    h("lawo_ptp_port_state", "gauge", "Estado PTP de cada puerto (6 = MASTER, 9 = SLAVE, 3 = DISABLED)")
+    out.extend(h_ports)
+    h("lawo_link_up", "gauge", "Enlace de cada puerto de red del equipo Lawo (1 = con enlace)")
+    for d in devs:
+        if d.connected:
+            for l in d.links():
+                out.append("lawo_link_up" + labels(device=d.name, iface=l["iface"], ip=l["ip"], speed=l["speed"],
+                                                   switch=l["switch"], switch_port=l["switch_port"],
+                                                   vlan=l["vlan"]) + " %d" % l["up"])
+    h("lawo_alarm", "gauge", "Alarmas activas del equipo Lawo (valor = severidad)")
+    h_cnt = []
+    for d in devs:
+        if not d.connected:
+            continue
+        al = d.alarms()
+        for a in al:
+            out.append("lawo_alarm" + labels(device=d.name, alarm=a["alarm"], detail=a["detail"])
+                       + " %d" % a["severity"])
+        h_cnt.append("lawo_alarms_active" + labels(device=d.name) + " %d" % len(al))
+    h("lawo_alarms_active", "gauge", "Número de alarmas activas por equipo Lawo")
+    out.extend(h_cnt)
+    h("lawo_scan_age_seconds", "gauge", "Segundos desde la última búsqueda de equipos Lawo")
+    out.append("lawo_scan_age_seconds %.0f" % ((t - lawo.last_scan) if lawo.last_scan else -1))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1071,6 +1177,13 @@ def main():
     capture.mdns_handler = browser.handle
     threading.Thread(target=browser.run, name="mdns", daemon=True).start()
     capture.start()
+    global lawo
+    try:
+        import lawo_ember
+        lawo = lawo_ember.LawoMonitor(BIND_IPS, on_device=lawo_on_device, on_sdp=lawo_on_sdp)
+        lawo.start()
+    except Exception as e:      # noqa  (p.ej. falta emberplus.py en una instalación antigua)
+        log.warning("Equipos Lawo por Ember+ no disponibles: %s", e)
     threading.Thread(target=rtsp_thread, name="rtsp", daemon=True).start()
     threading.Thread(target=janitor_thread, name="janitor", daemon=True).start()
     ThreadingHTTPServer(("", METRICS_PORT), Handler).serve_forever()

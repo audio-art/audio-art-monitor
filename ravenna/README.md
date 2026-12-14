@@ -46,6 +46,25 @@ detrás de un Cisco 9300 boundary clock).
 * Sin permiso sigue funcionando con sockets UDP y reintenta la captura cada 30 s (sin reiniciar).
 * Métrica `ravenna_capture_info{iface,mode}`: 1 = captura directa activa. `CAPTURE=off` la desactiva.
 
+
+## Equipos Lawo por Ember+ (A__UHD Core, PowerCore…)
+
+Muchos cores Lawo no anuncian sus streams por SAP ni mDNS. El monitor los busca él mismo:
+
+* Cada 5 min revisa la red de cada adaptador (máx. /22; si es mayor, la /24 del adaptador) buscando
+  Ember+ en TCP **9000/9001**, se queda con los equipos cuya identidad es Lawo y une las varias IPs
+  de un mismo core (p.ej. ra0…ra7 de un A__UHD).
+* Lee solo las ramas útiles (no las matrices): identidad, PTP (modo, grandmaster, desviación, estado
+  por puerto), enlaces con su vecino LLDP (switch/puerto/VLAN), alarmas (`system/alarm`) y la lista de
+  streams RAVENNA del PowerCore con su SDP (aparecen en la tabla de streams con su reloj).
+* **Solo lectura**: no cambia nada en los equipos.
+* Métricas `lawo_device_info`, `lawo_ptp_sync`, `lawo_ptp_offset_seconds`, `lawo_ptp_port_state`,
+  `lawo_link_up`, `lawo_alarm`, `lawo_alarms_active`. Sección "Equipos Lawo (Ember+)" en el dashboard.
+* Variables: `LAWO_SCAN=off` (no buscar), `LAWO_HOSTS="10.17.197.181,10.17.197.186:9001"` (IPs fijas),
+  `LAWO_SCAN_INTERVAL` (segundos).
+* Probar sin equipos: vuelca un árbol con `wireless/tools/ember_dump.py IP PUERTO -o arbol.txt` y sírvelo
+  con `ravenna/tools/sim_lawo_ember.py arbol.txt --bind 127.0.0.181 --port 9000`.
+
 ## A mano
 
 ```bash

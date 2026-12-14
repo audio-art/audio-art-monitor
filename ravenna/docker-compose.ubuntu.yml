@@ -2,7 +2,9 @@
 # (PTP, SAP, mDNS). Cambia BIND_IP por la IP de la tarjeta de la red AES67.
 services:
   ravenna-exporter:
-    build: ./exporter
+    build:
+      context: ..
+      dockerfile: ravenna/exporter/Dockerfile
     container_name: ravenna-exporter
     network_mode: host
     restart: unless-stopped

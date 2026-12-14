@@ -185,7 +185,12 @@ def dec_real(raw):
             el += 1
         e = int.from_bytes(raw[p:p + el], "big", signed=True)
         n = int.from_bytes(raw[p + el:], "big")
-        return sign * n * (2 ** f) * float(base) ** e
+        if not n:
+            return 0.0
+        # Ember+ (libember, la librería de referencia que usan Lawo, Wisycom...) guarda la mantisa
+        # NORMALIZADA: 1.xxx con los ceros de la derecha quitados, y el exponente sin corregir.
+        # Valor = n / 2^(bits(n)-1) * 2^e.  (Ej.: 36.0 -> n=9 (1001b), e=5.)
+        return sign * (n / float(1 << (n.bit_length() - 1))) * (2 ** f) * float(base) ** e
     if b == 0x40:
         return float("inf")
     if b == 0x41:
@@ -260,6 +265,7 @@ def enc_str(s):
 
 
 def enc_real(v):
+    """REAL como libember: mantisa normalizada (1.xxx, sin ceros a la derecha) y exponente."""
     if v == 0:
         return tlv(UNIV, False, 9, b"" if math.copysign(1, v) > 0 else b"\x43")
     if v != v:
@@ -267,12 +273,11 @@ def enc_real(v):
     if v in (float("inf"), float("-inf")):
         return tlv(UNIV, False, 9, b"\x40" if v > 0 else b"\x41")
     sign = 0x40 if v < 0 else 0
-    m, e = math.frexp(abs(v))
-    mant = int(m * (1 << 53))
-    e -= 53
+    m, e = math.frexp(abs(v))          # abs(v) = m * 2^e, 0.5 <= m < 1
+    e -= 1                             # -> 1.xxx * 2^e
+    mant = int(m * 2 * (1 << 52))
     while mant and not mant & 1:
         mant >>= 1
-        e += 1
     eb = e.to_bytes(max(1, (e + (e < 0)).bit_length() // 8 + 1), "big", signed=True)
     mb = mant.to_bytes(max(1, (mant.bit_length() + 7) // 8), "big")
     first = 0x80 | sign | (len(eb) - 1 if len(eb) <= 3 else 3)

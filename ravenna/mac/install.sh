@@ -23,7 +23,8 @@ fi
 echo "Instalando en $DEST (pedirá tu contraseña)..."
 sudo launchctl unload "$PLIST" 2>/dev/null || true
 sudo mkdir -p "$DEST"
-sudo cp "$ROOT/exporter/ravenna_exporter.py" "$DIR/ravenna-launcher.sh" "$DEST/"
+sudo cp "$ROOT/exporter/ravenna_exporter.py" "$ROOT/exporter/lawo_ember.py" \
+  "$ROOT/../wireless/exporter/drivers/emberplus.py" "$DIR/ravenna-launcher.sh" "$DEST/"
 printf 'IFACE="%s"\nSUBNET="%s"\n' "$IFACE" "$SUBNET" | sudo tee "$DEST/config" >/dev/null
 sudo chmod 755 "$DEST/ravenna-launcher.sh"
 sudo cp "$DIR/es.ravenna-monitor.plist" "$PLIST"

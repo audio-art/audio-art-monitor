@@ -1101,6 +1101,692 @@
       ],
       "title": "Actividad de descubrimiento (paquetes/s)",
       "type": "timeseries"
+    },
+    {
+      "id": 100,
+      "type": "row",
+      "title": "Equipos Lawo (Ember+)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "type": "table",
+      "title": "Equipos Lawo",
+      "description": "Cores Lawo encontrados por Ember+ (TCP 9000/9001) en la red del adaptador. Solo lectura.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 5
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Estado"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "CONECTADO",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "SIN CONEXIÓN",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "lawo_device_info",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "ip": true
+            },
+            "renameByName": {
+              "name": "Equipo",
+              "product": "Modelo",
+              "version": "Versión",
+              "serial": "Nº serie",
+              "ips": "IPs",
+              "port": "Ember+",
+              "Value": "Estado"
+            },
+            "indexByName": {
+              "Value": 0,
+              "name": 1,
+              "product": 2,
+              "version": 3,
+              "ips": 4,
+              "port": 5,
+              "serial": 6
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "type": "table",
+      "title": "Sincronización PTP por equipo",
+      "description": "PTP según cada equipo. MAL = no sincronizado o enganchado a un grandmaster distinto del que manda en la red.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 12,
+        "h": 6
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PTP"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "OK",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "MAL",
+                        "color": "red",
+                        "index": 1
+                      },
+                      "-1": {
+                        "text": "?",
+                        "color": "text",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Desviación µs"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "lawo_ptp_sync",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "lawo_ptp_offset_seconds * 1e6",
+          "refId": "B",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true
+            },
+            "renameByName": {
+              "device": "Equipo",
+              "mode": "Modo",
+              "gm_name": "Grandmaster",
+              "gm_id": "GM Clock ID",
+              "detail": "Detalle",
+              "Value #A": "PTP",
+              "Value #B": "Desviación µs"
+            },
+            "indexByName": {
+              "Value #A": 0,
+              "device": 1,
+              "mode": 2,
+              "gm_name": 3,
+              "Value #B": 4,
+              "detail": 5,
+              "gm_id": 6
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "type": "table",
+      "title": "PTP por puerto",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 47,
+        "w": 12,
+        "h": 6
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Estado"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "6": {
+                        "text": "MASTER",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "9": {
+                        "text": "SLAVE",
+                        "color": "green",
+                        "index": 1
+                      },
+                      "7": {
+                        "text": "PASSIVE",
+                        "color": "blue",
+                        "index": 2
+                      },
+                      "3": {
+                        "text": "DISABLED",
+                        "color": "text",
+                        "index": 3
+                      },
+                      "4": {
+                        "text": "LISTENING",
+                        "color": "orange",
+                        "index": 4
+                      },
+                      "8": {
+                        "text": "UNCALIBRATED",
+                        "color": "orange",
+                        "index": 5
+                      },
+                      "2": {
+                        "text": "FAULTY",
+                        "color": "red",
+                        "index": 6
+                      },
+                      "1": {
+                        "text": "INITIALIZING",
+                        "color": "orange",
+                        "index": 7
+                      },
+                      "5": {
+                        "text": "PRE_MASTER",
+                        "color": "orange",
+                        "index": 8
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Estado (texto)"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "lawo_ptp_port_state{state!=\"DISABLED\"}",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true
+            },
+            "renameByName": {
+              "device": "Equipo",
+              "port": "Puerto",
+              "gm_id": "Grandmaster",
+              "master_ip": "Maestro (IP)",
+              "state": "Estado (texto)",
+              "Value": "Estado"
+            },
+            "indexByName": {
+              "Value": 0,
+              "device": 1,
+              "port": 2,
+              "master_ip": 3,
+              "gm_id": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "type": "table",
+      "title": "Enlaces de red (Lawo)",
+      "description": "Enlace y vecino LLDP (switch y puerto) de cada puerto del core.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 14,
+        "h": 8
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Enlace"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "UP",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "0": {
+                        "text": "DOWN",
+                        "color": "red",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "lawo_link_up{ip!=\"\"}",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true
+            },
+            "renameByName": {
+              "device": "Equipo",
+              "iface": "Puerto",
+              "ip": "IP",
+              "speed": "Mbit/s",
+              "switch": "Switch",
+              "switch_port": "Puerto switch",
+              "vlan": "VLAN",
+              "Value": "Enlace"
+            },
+            "indexByName": {
+              "Value": 0,
+              "device": 1,
+              "iface": 2,
+              "ip": 3,
+              "speed": 4,
+              "switch": 5,
+              "switch_port": 6,
+              "vlan": 7
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "type": "table",
+      "title": "Alarmas de equipos Lawo",
+      "description": "Alarmas activas o memorizadas que informa el propio equipo (system/alarm).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 53,
+        "w": 10,
+        "h": 8
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Nivel"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "AVISO",
+                        "color": "orange",
+                        "index": 0
+                      },
+                      "2": {
+                        "text": "ERROR",
+                        "color": "red",
+                        "index": 1
+                      },
+                      "3": {
+                        "text": "CRÍTICO",
+                        "color": "dark-red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "lawo_alarm",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true
+            },
+            "renameByName": {
+              "device": "Equipo",
+              "alarm": "Alarma",
+              "detail": "Detalle",
+              "Value": "Nivel"
+            },
+            "indexByName": {
+              "Value": 0,
+              "device": 1,
+              "alarm": 2,
+              "detail": 3
+            }
+          }
+        }
+      ]
     }
   ],
   "refresh": "5s",
@@ -1157,6 +1843,6 @@
   "timezone": "browser",
   "title": "RAVENNA / AES67 Monitor MAC · Audio Art",
   "uid": "ravenna-aes67",
-  "version": 2,
+  "version": 3,
   "weekStart": ""
 }

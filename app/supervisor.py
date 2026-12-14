@@ -18,7 +18,7 @@ from pathlib import Path
 
 import netifs
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 LABELS = {"grafana": "Grafana (dashboards)", "prometheus": "Prometheus (datos)",
           "dante": "Monitor Dante", "ravenna": "Monitor RAVENNA / AES67", "wireless": "Monitor Wireless"}
 
