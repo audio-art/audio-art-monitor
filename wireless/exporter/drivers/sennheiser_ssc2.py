@@ -21,6 +21,7 @@ import threading
 import time
 
 from core import Device, to_float
+from passwords import wait_for_change
 
 DEFAULT_PATHS = {
     "version": "/api/ssc/version",
@@ -53,9 +54,13 @@ class SSCv2Device(Device):
         self.poll_s = float(cfg.get("poll_seconds", 3))
         self.paths = dict(DEFAULT_PATHS)
         self.paths.update(cfg.get("paths") or {})
-        user = cfg.get("user", "api")
+        self.user = cfg.get("user", "api")
         pw = cfg.get("password", "")
-        self.auth = "Basic " + base64.b64encode(("%s:%s" % (user, pw)).encode()).decode()
+        self.cfg_passwords = [pw] if pw and pw != "CAMBIAR" else []
+        self.keyring = cfg.get("_keyring")         # passwords.Keyring (contraseñas recordadas)
+        self.needs_password = False
+        self.key = None                            # número de serie: identifica el equipo entre eventos
+        self.set_password(self.cfg_passwords[0] if self.cfg_passwords else "")
         self.ctx = ssl.create_default_context()
         self.ctx.check_hostname = False
         self.ctx.verify_mode = ssl.CERT_NONE
@@ -64,6 +69,41 @@ class SSCv2Device(Device):
         self.sse_ok = False
         self.last_rx = 0
         self._route = []
+
+    def set_password(self, pw):
+        self.auth = "Basic " + base64.b64encode(("%s:%s" % (self.user, pw)).encode()).decode()
+
+    def authenticate(self, c):
+        """Prueba la contraseña del equipo y las recordadas. True si alguna vale."""
+        cands = (self.keyring.candidates(self.key, self.cfg_passwords) if self.keyring
+                 else list(self.cfg_passwords))
+        for pw in cands:
+            self.set_password(pw)
+            try:
+                self.request(c, "GET", self.paths["site"])
+            except ConnectionError as e:
+                if str(e).startswith("401"):
+                    continue
+                raise
+            if self.keyring:
+                self.keyring.remember(self.key, pw)
+            return True
+        return False
+
+    def set_up(self, up):
+        if not up and self.needs_password:
+            return                  # se queda la serie "falta contraseña"
+        Device.set_up(self, up)
+
+    def mark_needs_password(self):
+        if not self.needs_password:
+            self.log.warning("%s (%s, serie %s) necesita la contraseña de 3rd party access: "
+                             "escríbela en la página de estado de la app", self.name, self.host, self.key)
+        self.needs_password = True
+        self.connected = False
+        self.store.clear("wireless_up", {"device": self.name})
+        self.store.set("wireless_up", {"vendor": self.vendor, "device": self.name, "host": self.host,
+                                       "model": (self.model or "EW-DX") + " (falta contraseña)"}, 0)
 
     # ---------------------------------------------------------------- HTTP
     def conn(self, timeout=5):
@@ -104,10 +144,23 @@ class SSCv2Device(Device):
             st, ver = self.get(c, "version")
             if st >= 300:
                 raise ConnectionError("SSCv2 no responde en %s (%s)" % (self.paths["version"], st))
-            self.set_up(True)
-            _, ident = self.get(c, "identity")
+            _, ident = self.get(c, "identity")          # versión e identidad no piden contraseña
             if isinstance(ident, dict):
-                self.set_model(self.cfg.get("model") or ident.get("product", ""))
+                self.key = str(ident.get("serial") or "") or None
+                self.model = self.cfg.get("model") or ident.get("product", "") or self.model
+            self.key = self.key or self.name
+            if not self.authenticate(c):
+                self.mark_needs_password()
+                # Esperamos a que alguien guarde una contraseña nueva (o 5 min) y reintentamos
+                wait_for_change(self.keyring, self.stop_event, 300)
+                return
+            if self.needs_password:
+                self.log.info("%s: contraseña aceptada", self.name)
+                self.store.clear("wireless_up", {"device": self.name})
+            self.needs_password = False
+            self.set_up(True)
+            if isinstance(ident, dict):
+                self.set_model(self.model)
                 self.device_info(serial=ident.get("serial"), ssc=json.dumps(ver) if ver else "",
                                  family="ewdx-s")
             if not self.nch:

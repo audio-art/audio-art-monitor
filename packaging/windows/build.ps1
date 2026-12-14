@@ -65,7 +65,7 @@ Run $PY -m PyInstaller --noconfirm --clean --windowed `
   --paths "$ROOT\app" --paths "$ROOT\dante" --paths "$ROOT\ravenna\exporter" --paths "$ROOT\wireless\exporter" `
   --hidden-import supervisor --hidden-import netifs `
   --hidden-import dante_exporter --hidden-import ravenna_exporter --hidden-import wireless_exporter `
-  --hidden-import core --hidden-import discovery `
+  --hidden-import core --hidden-import discovery --hidden-import passwords `
   --collect-submodules drivers --collect-submodules zeroconf --collect-submodules pystray `
   @NA_ARGS `
   "$ROOT\app\audioart_monitor.py"

@@ -30,6 +30,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import Store                                  # noqa: E402
 from drivers import build_device                        # noqa: E402
+from passwords import Keyring                           # noqa: E402
+
+KEYRING = None          # llavero de contraseñas (EW-DX SSC v2), se abre en main()
 
 VERSION = "1.1.0"
 
@@ -45,6 +48,8 @@ def make_handler(store, devices):
                     "version": VERSION,
                     "devices": [{"name": d.name, "vendor": d.vendor, "host": d.host,
                                  "port": d.port, "model": d.model, "connected": d.connected,
+                                 "protocol": d.protocol, "serial": getattr(d, "key", None),
+                                 "needs_password": bool(getattr(d, "needs_password", False)),
                                  "channels": sorted(d.channels)} for d in devices],
                     "series": store.snapshot(),
                 }, indent=1, default=str).encode()
@@ -110,9 +115,6 @@ def auto_discovery(cfg, store, devices):
         time.sleep(10)
 
 
-NO_PASSWORD_WARNED = set()
-
-
 def scan(cfg, store, devices, discover, log):
     wifi = bool(cfg.get("discovery_include_wifi"))
     have = {(d.vendor, d.protocol, d.host, d.port) for d in devices}
@@ -121,18 +123,10 @@ def scan(cfg, store, devices, discover, log):
         if dcfg.get("enabled", True) is False:
             continue
         if dcfg.get("protocol") == "ssc2":
-            if not cfg.get("ssc2_password"):
-                # EW-DX con firmware >= 4: sin contraseña no se puede leer. Se muestra como
-                # "sin conexión" (y en el registro) en vez de ignorarlo sin avisar.
-                name = dcfg.get("name") or dcfg["host"]
-                store.set("wireless_up", {"vendor": "sennheiser", "device": name, "host": dcfg["host"],
-                                          "model": "EW-DX (falta contraseña 3rd party access)"}, 0)
-                if dcfg["host"] not in NO_PASSWORD_WARNED:
-                    NO_PASSWORD_WARNED.add(dcfg["host"])
-                    log.warning("%s (%s) es un EW-DX con firmware >= 4 (SSC v2): necesita la contraseña de "
-                                "3rd party access en 'ssc2_password' del config", name, dcfg["host"])
-                continue
-            dcfg["password"] = cfg["ssc2_password"]
+            # EW-DX firmware >= 4: el driver prueba las contraseñas recordadas y, si ninguna
+            # vale, se queda "pendiente de contraseña" hasta que la escribas en la app.
+            dcfg["password"] = cfg.get("ssc2_password", "")
+            dcfg["_keyring"] = KEYRING
         dcfg["_discovered"] = True
         try:
             dev = build_device(dcfg, store)
@@ -155,6 +149,8 @@ def main():
     ap.add_argument("-c", "--config", default=os.environ.get("WIRELESS_CONFIG", "config.json"))
     ap.add_argument("--port", type=int, default=None, help="puerto HTTP de /metrics (def. 9878)")
     ap.add_argument("--log", default=os.environ.get("LOG_LEVEL", "INFO"))
+    ap.add_argument("--passwords", default=None,
+                    help="llavero de contraseñas (def. wireless-passwords.json junto al config)")
     args = ap.parse_args()
 
     logging.basicConfig(level=getattr(logging, args.log.upper(), logging.INFO),
@@ -167,12 +163,18 @@ def main():
     else:
         log.info("sin %s: modo automático (busco los equipos en todas las redes del ordenador)", args.config)
         cfg = {"auto_discovery": True, "devices": []}
+    # Un config solo con ajustes (p.ej. "ssc2_password") no debe apagar el descubrimiento
+    cfg.setdefault("auto_discovery", not cfg.get("devices"))
+    global KEYRING
+    KEYRING = Keyring(args.passwords or os.path.join(os.path.dirname(os.path.abspath(args.config)),
+                                                     "wireless-passwords.json"))
 
     store = Store(stale_seconds=float(cfg.get("stale_seconds", 15)))
     devices = []
     for dcfg in cfg.get("devices", []):
         if dcfg.get("enabled", True) is False:
             continue
+        dcfg.setdefault("_keyring", KEYRING)
         try:
             dev = build_device(dcfg, store)
         except Exception as e:

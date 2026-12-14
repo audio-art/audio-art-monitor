@@ -172,6 +172,15 @@ con tu contraseña.</span><br>
 <button class="btn" style="margin-top:10px;border:0;cursor:pointer;font:inherit;font-weight:700" onclick="permiso(this)">Dar permiso de captura</button>
 <span id="capmsg" class="small"></span></div>
 <table id="t"></table>
+<div id="wl" style="display:none">
+<h1 style="font-size:17px">Equipos inalámbricos</h1>
+<div id="wpw" style="display:none;background:#2a2112;border:1px solid #f5a623;border-radius:8px;padding:12px 14px;margin:10px 0">
+<b class="warn">Hay receptores que piden contraseña</b><br>
+<span class="small">Los Sennheiser EW-DX con firmware 4 o posterior solo se pueden leer con la contraseña de
+<i>3rd party access</i> (se activa en WSM: clic derecho en el receptor → Enable 3rd Party Access, o en Control Cockpit:
+Access → 3rd Party Access → Secure). La app la recuerda y la prueba sola en los equipos de otros eventos.</span></div>
+<table id="wt"></table>
+<p class="small" id="wk"></p></div>
 <p id="ad" class="small"></p>
 <p class="small" id="extra"></p>
 <div class="btns"><button class="btn sec" onclick="fetch('/api/logs',{method:'POST'})">Abrir carpeta de registros</button>
@@ -202,7 +211,38 @@ async function permiso(b){b.disabled=true;document.getElementById('capmsg').text
   b.disabled=false;upd()}
 async function salir(){if(confirm('¿Cerrar Audio Art Monitor? Se para toda la monitorización.')){
   await fetch('/api/quit',{method:'POST'}).catch(()=>{});document.body.innerHTML='<div class="wrap"><h1>Audio Art Monitor cerrado.</h1></div>'}}
-upd();setInterval(upd,2000);
+const typing={};
+async function wupd(){
+  let w;try{w=await (await fetch('/api/wireless')).json()}catch(e){return}
+  const box=document.getElementById('wl');if(!w.ok){box.style.display='none';return}
+  box.style.display='block';
+  const need=w.devices.filter(d=>d.needs_password);
+  document.getElementById('wpw').style.display=need.length?'block':'none';
+  if(Object.values(typing).some(v=>v))return;      // no borrar lo que se está escribiendo
+  document.getElementById('wt').innerHTML=w.devices.length?w.devices.map(d=>{
+    const st=d.needs_password?'<td class="st warn">falta contraseña</td>':(d.connected?'<td class="st ok">conectado</td>':'<td class="st bad">sin conexión</td>');
+    const form=d.needs_password?`<td><input type="password" id="pw_${esc(d.serial)}" placeholder="contraseña 3rd party access"
+      style="background:#1b1d21;color:#e6e6e6;border:1px solid #3a3d44;border-radius:5px;padding:7px;width:210px"
+      oninput="typing['${esc(d.serial)}']=this.value.length>0" onkeydown="if(event.key==='Enter')guardar('${esc(d.serial)}')">
+      <button class="btn" style="border:0;cursor:pointer;font:inherit;font-weight:700;padding:7px 12px" onclick="guardar('${esc(d.serial)}')">Guardar</button>
+      <span class="small" id="msg_${esc(d.serial)}"></span></td>`:'<td></td>';
+    return `<tr><td>${esc(d.name)}<br><span class="small">${esc(d.vendor)} ${esc(d.model)} · ${esc(d.host)}</span></td>${st}${form}</tr>`}).join('')
+    :'<tr><td class="small">Buscando equipos… (Shure, Sennheiser y Wisycom en las redes cableadas)</td></tr>';
+  document.getElementById('wk').innerHTML=w.known?`Contraseñas guardadas: ${w.known} · se prueban solas en los receptores nuevos.
+    <a href="#" style="color:#8a8a8a" onclick="olvidar();return false">Olvidar todas</a>`:'';
+}
+async function guardar(serial){
+  const i=document.getElementById('pw_'+serial),m=document.getElementById('msg_'+serial);
+  if(!i||!i.value)return;
+  m.textContent=' Probando…';
+  const r=await (await fetch('/api/wireless/password',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({serial:serial,password:i.value})})).json().catch(()=>({ok:false}));
+  i.value='';typing[serial]=false;
+  m.textContent=r.ok?' Guardada. Si es correcta, el receptor se conecta en unos segundos.':' No se pudo guardar.';
+}
+async function olvidar(){if(confirm('¿Olvidar todas las contraseñas guardadas de los receptores?')){
+  await fetch('/api/wireless/forget',{method:'POST'});wupd()}}
+upd();setInterval(upd,2000);wupd();setInterval(wupd,3000);
 </script></body></html>""" % (logo_src, links)
     return html.replace("Audio Art Monitor", __import__("supervisor").APP_NAME)
 
@@ -215,6 +255,28 @@ def open_path(p):
         os.startfile(str(p))  # noqa
     else:
         subprocess.Popen(["xdg-open", str(p)])
+
+
+def wireless_keyring(sup):
+    from passwords import Keyring
+    return Keyring(str(sup.data / "wireless-passwords.json"))
+
+
+def wireless_status(sup):
+    """Equipos que ve el monitor Wireless (sin contraseñas) y cuántas contraseñas hay guardadas."""
+    import supervisor
+    import urllib.request
+    if "wireless" not in supervisor.PORTS:
+        return {"ok": False}
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/status" % supervisor.PORTS["wireless"], timeout=2) as r:
+            st = json.loads(r.read().decode("utf-8"))
+    except Exception:  # noqa
+        return {"ok": False}
+    devs = [{k: d.get(k) for k in ("name", "vendor", "host", "model", "connected", "serial", "needs_password")}
+            for d in st.get("devices", [])]
+    devs.sort(key=lambda d: (not d["needs_password"], d["connected"], d["name"] or ""))
+    return {"ok": True, "devices": devs, "known": wireless_keyring(sup).count()}
 
 
 def start_control_server(sup, quit_cb):
@@ -236,6 +298,8 @@ def start_control_server(sup, quit_cb):
         def do_GET(self):
             if self.path == "/api/status":
                 self.send(200, json.dumps(sup.status()))
+            elif self.path == "/api/wireless":
+                self.send(200, json.dumps(wireless_status(sup)))
             elif self.path in ("/", "/index.html"):
                 self.send(200, control_html(sup), "text/html")
             else:
@@ -256,6 +320,20 @@ def start_control_server(sup, quit_cb):
             elif self.path == "/api/logs":
                 open_path(sup.logs)
                 self.send(200, "{}")
+            elif self.path == "/api/wireless/password":
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    req = json.loads(self.rfile.read(min(n, 4096)).decode("utf-8") or "{}")
+                    serial, pw = str(req.get("serial") or ""), str(req.get("password") or "")
+                    if not serial or not pw or len(pw) > 128:
+                        raise ValueError("faltan datos")
+                    wireless_keyring(sup).remember(serial, pw)
+                    self.send(200, json.dumps({"ok": True}))
+                except Exception as e:  # noqa
+                    self.send(400, json.dumps({"ok": False, "msg": str(e)}))
+            elif self.path == "/api/wireless/forget":
+                wireless_keyring(sup).forget_all()
+                self.send(200, json.dumps({"ok": True}))
             else:
                 self.send(404, "{}")
 
@@ -369,6 +447,33 @@ def run_tray(sup, quit_cb, control_url, grafana_url):
     icon.run()
 
 
+def watch_wireless_passwords(sup, control_url, headless):
+    """Cuando aparece un receptor que pide contraseña, avisa y abre la página de estado (una vez por equipo)."""
+    import supervisor
+    asked = set()
+    time.sleep(20)
+    while not sup.stopping:
+        try:
+            st = wireless_status(sup)
+            new = [d for d in st.get("devices", []) if d.get("needs_password") and d.get("serial") not in asked]
+            if new:
+                asked.update(d.get("serial") for d in new)
+                names = ", ".join(d.get("name") or d.get("host") or "?" for d in new)
+                logging.info("receptores que piden contraseña: %s", names)
+                if sys.platform == "darwin" and not headless:
+                    try:
+                        import rumps
+                        rumps.notification(supervisor.APP_NAME, "Contraseña de receptor",
+                                           "%s necesita la contraseña de 3rd party access." % names)
+                    except Exception:  # noqa
+                        pass
+                if not headless:
+                    webbrowser.open(control_url)
+        except Exception as e:  # noqa
+            logging.debug("watch_wireless_passwords: %s", e)
+        time.sleep(5)
+
+
 # ---------------------------------------------------------------- principal
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--run":
@@ -406,6 +511,9 @@ def main():
     if sup.settings.get("open_browser", True):
         threading.Thread(target=open_when_ready, args=(grafana_url + dashboards()[0][1], supervisor.PORTS["grafana"]),
                          daemon=True).start()
+
+    if "wireless" in supervisor.PORTS:
+        threading.Thread(target=watch_wireless_passwords, args=(sup, control_url, headless), daemon=True).start()
 
     if not headless and sys.platform == "darwin":
         try:

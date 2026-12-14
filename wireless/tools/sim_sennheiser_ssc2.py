@@ -5,6 +5,7 @@ Simulador Sennheiser SSC v2 (REST + SSE) en HTTP plano. Solo para pruebas.
 En config.json usa "scheme": "http" para apuntar a este simulador.
 """
 import argparse
+import base64
 import json
 import math
 import threading
@@ -38,6 +39,9 @@ def state():
     return s
 
 
+PASSWORD = "secret"
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -50,7 +54,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.headers.get("Authorization") != "Basic YXBpOnNlY3JldA==":      # api:secret
+        # Como un EW-DX real (firmware 4): versión e identidad no piden contraseña
+        if self.path not in ("/api/ssc/version", "/api/device/identity") and \
+                self.headers.get("Authorization") != "Basic " + base64.b64encode(("api:" + PASSWORD).encode()).decode():
             return self.reply(401)
         if self.path == "/api/ssc/state/subscriptions":
             return self.sse()
@@ -97,10 +103,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8443)
     ap.add_argument("--bind", default="127.0.0.1")
+    ap.add_argument("--password", default="secret")
     a = ap.parse_args()
+    global PASSWORD
+    PASSWORD = a.password
     srv = ThreadingHTTPServer((a.bind, a.port), H)
     srv.daemon_threads = True
-    print("Simulador Sennheiser SSC v2 (HTTP) en %s:%d  usuario api / contraseña secret" % (a.bind, a.port))
+    print("Simulador Sennheiser SSC v2 (HTTP) en %s:%d  usuario api / contraseña %s" % (a.bind, a.port, a.password))
     srv.serve_forever()
 
 
