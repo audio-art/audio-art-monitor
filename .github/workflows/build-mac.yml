@@ -20,8 +20,8 @@ on:
       runner_arm:
         description: "Máquina de GitHub para Apple Silicon"
         type: choice
-        default: macos-14
-        options: [macos-14, macos-15, macos-26]
+        default: macos-15
+        options: [macos-15, macos-26]
   push:
     tags: ["v*", "wireless-v*"]
 
@@ -58,9 +58,10 @@ jobs:
             echo "title=Net-Monitor-audio-art $REF" >> "$GITHUB_OUTPUT"
           fi
           A="${{ github.event.inputs.arquitectura || 'ambas' }}"
-          I='{"runner":"macos-15-intel","arch":"x86_64","label":"intel"}'
-          # Apple Silicon (M1/M2/M3/M4). macos-15 arm64 se queda sin máquinas a menudo; macos-14 también es arm64.
-          S='{"runner":"${{ github.event.inputs.runner_arm || 'macos-14' }}","arch":"arm64","label":"apple-silicon"}'
+          # Intel: macos-26-intel (macos-15-intel se quedaba sin máquinas desde el 11-dic-2026)
+          I='{"runner":"macos-26-intel","arch":"x86_64","label":"intel"}'
+          # Apple Silicon (M1-M5). macos-14 se retiró el 2-nov-2026 ("configuration ... is not supported")
+          S='{"runner":"${{ github.event.inputs.runner_arm || 'macos-15' }}","arch":"arm64","label":"apple-silicon"}'
           case "$A" in
             intel) echo "include=[$I]" >> "$GITHUB_OUTPUT" ;;
             apple-silicon) echo "include=[$S]" >> "$GITHUB_OUTPUT" ;;
