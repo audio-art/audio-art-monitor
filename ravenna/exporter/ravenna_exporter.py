@@ -208,7 +208,8 @@ def handle_ptp(data, src_ip):
         # o un switch boundary clock que no se anuncia por mDNS); si aparece por mDNS se le pone su nombre.
         dev = devices.get(src_ip)
         if dev is None:
-            devices[src_ip] = {"name": src_ip, "ip": src_ip, "source": "ptp",
+            label = src_ip if a["steps_removed"] == 0 else "Boundary clock PTP %s" % src_ip
+            devices[src_ip] = {"name": label, "ip": src_ip, "source": "ptp",
                                "last_seen": a["last_seen"], "first_seen": a["last_seen"]}
         else:
             dev["last_seen"] = a["last_seen"]
@@ -899,14 +900,24 @@ def clock_state(st):
     return ("OK", 1) if norm_clock_id(gm) == norm_clock_id(ref) else ("MISMATCH", 0)
 
 
+# Fabricante por los 3 primeros bytes del clock ID (OUI). Solo los que se conocen con seguridad.
+CLOCK_VENDORS = {"000B72": "Lawo", "001DC1": "Audinate"}
+
+
+def clock_vendor(clock_id):
+    return CLOCK_VENDORS.get(norm_clock_id(clock_id)[:6].upper(), "")
+
+
 def gm_name(gm_id, domain):
-    """Nombre del equipo que es grandmaster (si lo anuncia directamente, steps_removed=0)."""
+    """Nombre del grandmaster. Si anuncia él mismo (steps_removed=0), su nombre mDNS o IP.
+    Si llega a través de un boundary clock, la IP es la del switch: se usa el fabricante del clock ID."""
     for s in ptp_sources.values():
         if s["domain"] == domain and s["gm_id"] == gm_id and s["steps_removed"] == 0:
             return name_for_ip(s["src_ip"]) or s["src_ip"], s["src_ip"]
     for s in ptp_sources.values():
         if s["domain"] == domain and s["gm_id"] == gm_id:
-            return name_for_ip(s["src_ip"]) or s["src_ip"], s["src_ip"]
+            who = clock_vendor(gm_id) or "Grandmaster"
+            return "%s (vía boundary clock %s)" % (who, s["src_ip"]), ""
     return "", ""
 
 
