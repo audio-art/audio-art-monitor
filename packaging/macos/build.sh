@@ -39,6 +39,13 @@ echo "== Entorno de Python"
 python3 -m venv "$B/venv"
 "$B/venv/bin/pip" install -q --upgrade pip
 "$B/venv/bin/pip" install -q pyinstaller rumps zeroconf prometheus_client
+# netaudio va DENTRO de la app (canales TX/RX, suscripciones y ancho de banda de Dante)
+NA_ARGS=()
+if [ "${EDITION:-full}" != "wireless" ] && "$B/venv/bin/pip" install -q netaudio; then
+  NA_ARGS=(--collect-all netaudio --copy-metadata netaudio)
+else
+  echo "AVISO: netaudio no incluido (sin canales, suscripciones ni ancho de banda de Dante)"
+fi
 
 echo "== Prometheus, Grafana y plugin"
 if [ ! -f "$B/runtime/versions.json" ] || [ "${REFRESH_RUNTIME:-0}" = "1" ]; then
@@ -70,6 +77,7 @@ echo "== PyInstaller"
   --hidden-import dante_exporter --hidden-import ravenna_exporter --hidden-import wireless_exporter \
   --hidden-import core --hidden-import discovery \
   --collect-submodules drivers --collect-submodules zeroconf --collect-submodules rumps \
+  ${NA_ARGS[@]+"${NA_ARGS[@]}"} \
   "$ROOT/app/audioart_monitor.py"
 
 APP="$B/dist/$NAME.app"

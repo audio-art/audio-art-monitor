@@ -57,6 +57,13 @@ jobs:
             Start-Sleep 10
             $st = Invoke-RestMethod http://127.0.0.1:$($env:C)/api/status
             $st.components | Format-Table id, state, detail
+            "netaudio: " + $st.netaudio
+            if ($env:EDITION -ne "wireless" -and -not $st.netaudio) { throw "netaudio no incluido en la app (Dante sin canales/suscripciones)" }
+            if ($env:EDITION -ne "wireless") {
+              $na = Start-Process "C:\AAM\$env:N.exe" -ArgumentList "--run","netaudio","--help" -Wait -PassThru
+              "netaudio --help -> código " + $na.ExitCode
+              if ($na.ExitCode -ne 0) { throw "el netaudio incluido no arranca" }
+            }
             "Adaptadores: " + (($st.adapters | ForEach-Object { $_.iface + " " + $_.ip }) -join ", ")
             (Invoke-RestMethod "http://127.0.0.1:$($env:G)/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
             $body = '{"queries":[{"refId":"A","datasource":{"uid":"prometheus","type":"prometheus"},"expr":"up","instant":true}],"from":"now-5m","to":"now"}'

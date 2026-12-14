@@ -18,7 +18,7 @@ from pathlib import Path
 
 import netifs
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 LABELS = {"grafana": "Grafana (dashboards)", "prometheus": "Prometheus (datos)",
           "dante": "Monitor Dante", "ravenna": "Monitor RAVENNA / AES67", "wireless": "Monitor Wireless"}
 
@@ -358,11 +358,18 @@ level = warn
                                     env={"GF_PLUGINS_PREINSTALL_DISABLED": "true"})
 
     def find_netaudio(self):
-        cands = [shutil.which("netaudio"), str(Path.home() / ".local" / "bin" / "netaudio"),
-                 "/opt/homebrew/bin/netaudio", "/usr/local/bin/netaudio"]
-        for c in cands:
-            if c and os.path.isfile(c) and os.access(c, os.X_OK):
-                return c
+        """1) netaudio instalado por el usuario (pipx/pip, también netaudio.exe en Windows);
+        2) si no, el netaudio que va dentro de la app ("internal")."""
+        try:
+            import dante_exporter
+            c = dante_exporter.find_netaudio(None)
+            if c:
+                return c[0]
+        except Exception as e:  # noqa
+            log.warning("buscando netaudio: %s", e)
+        import importlib.util
+        if importlib.util.find_spec("netaudio") is not None:
+            return "internal"
         return None
 
     def apply_adapters(self, found):

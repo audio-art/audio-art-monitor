@@ -3,6 +3,7 @@
     python3 app/audioart_monitor.py              -> abre la app (icono en la barra de menús del Mac)
     python3 app/audioart_monitor.py --headless   -> sin icono (Ctrl+C para cerrar)
     ... --run dante|ravenna|wireless [args]       -> uso interno: ejecuta un exportador
+    ... --run netaudio [args]                     -> uso interno: netaudio incluido en la app
 """
 import base64
 import json
@@ -38,8 +39,43 @@ def hide_consoles_on_windows():
 
 
 # ---------------------------------------------------------------- exportadores (procesos hijos)
+def run_netaudio_cli(argv):
+    """Ejecuta el netaudio incluido en la app como si fuera su comando de consola."""
+    # Sin consola (app de Windows) no hay stdout: la salida JSON va al fichero que pide el exportador.
+    if sys.stdout is None and os.environ.get("AAM_STDOUT_FILE"):
+        sys.stdout = open(os.environ["AAM_STDOUT_FILE"], "w", encoding="utf-8", errors="replace")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+    sys.argv = ["netaudio", *argv]
+    func = None
+    try:
+        from importlib.metadata import entry_points
+        eps = entry_points()
+        eps = eps.select(group="console_scripts") if hasattr(eps, "select") else eps.get("console_scripts", [])
+        func = next((ep.load() for ep in eps if ep.name == "netaudio"), None)
+    except Exception:  # noqa
+        func = None
+    if func is None:
+        import netaudio
+        func = getattr(netaudio, "main", None) or getattr(netaudio, "cli", None)
+        if func is None:
+            import runpy
+            runpy.run_module("netaudio", run_name="__main__")
+            return 0
+    try:
+        rc = func()
+    finally:
+        try:
+            sys.stdout.flush()
+        except Exception:  # noqa
+            pass
+    return rc if isinstance(rc, int) else 0
+
+
 def run_component(name, argv):
     hide_consoles_on_windows()
+    if name == "netaudio":
+        return sys.exit(run_netaudio_cli(argv))
     # En la app de Windows (sin consola) stdout/stderr no existen: se escriben en el registro del componente
     if (sys.stdout is None or sys.stderr is None) and os.environ.get("AAM_LOG_FILE"):
         f = open(os.environ["AAM_LOG_FILE"], "a", buffering=1, encoding="utf-8", errors="replace")
@@ -130,7 +166,7 @@ async function upd(){
       `<td class="st ${cls[c.state]||''}">${esc(c.state)}</td><td class="small">${esc(c.detail)}</td></tr>`).join('');
     document.getElementById('ad').innerHTML=s.edition==='wireless'?'Los equipos inalámbricos se buscan solos en todas las redes cableadas.':'Adaptadores de red cableados: '+
       (s.adapters.length?s.adapters.map(a=>`<code>${esc(a.iface)} ${esc(a.ip)}</code>`).join(' '):'ninguno (conecta uno con IP)')+
-      '<br>netaudio: '+(s.netaudio?esc(s.netaudio):'no instalado (opcional: más detalle de Dante)');
+      '<br>netaudio: '+(s.netaudio==='internal'?'incluido en la app':(s.netaudio?esc(s.netaudio):'no disponible (sin canales, suscripciones ni ancho de banda)'));
     document.getElementById('extra').innerHTML='Para editar dashboards en Grafana: usuario <code>admin</code>, contraseña <code>'+
       esc(s.grafana_admin_password)+'</code>. Datos y registros en <code>'+esc(s.data_dir)+'</code>.';
   }catch(e){document.getElementById('t').innerHTML='<tr><td class="bad">Audio Art Monitor está cerrado.</td></tr>'}

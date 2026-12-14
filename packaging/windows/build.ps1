@@ -35,6 +35,17 @@ Run python -m venv "$B\venv-win"
 $PY = "$B\venv-win\Scripts\python.exe"
 Run $PY -m pip install -q --upgrade pip
 Run $PY -m pip install -q pyinstaller pystray pillow zeroconf prometheus_client
+# netaudio va DENTRO de la app: sin él no hay canales TX/RX, suscripciones ni ancho de banda de Dante.
+$NA_ARGS = @()
+if ($Edition -ne "wireless") {
+    & $PY -m pip install -q netaudio
+    if ($LASTEXITCODE -eq 0) {
+        $NA_ARGS = @("--collect-all", "netaudio", "--copy-metadata", "netaudio")
+        Write-Host "netaudio incluido: $(& $PY -m pip show netaudio | Select-String '^Version')"
+    } else {
+        Write-Warning "No se pudo instalar netaudio: la app no tendrá canales, suscripciones ni ancho de banda de Dante"
+    }
+}
 
 Write-Host "== Prometheus, Grafana y plugin"
 if (!(Test-Path "$B\runtime-win\versions.json") -or $env:REFRESH_RUNTIME -eq "1") {
@@ -55,6 +66,7 @@ Run $PY -m PyInstaller --noconfirm --clean --windowed `
   --hidden-import dante_exporter --hidden-import ravenna_exporter --hidden-import wireless_exporter `
   --hidden-import core --hidden-import discovery `
   --collect-submodules drivers --collect-submodules zeroconf --collect-submodules pystray `
+  @NA_ARGS `
   "$ROOT\app\audioart_monitor.py"
 
 $APP = "$B\dist-win\$NAME"

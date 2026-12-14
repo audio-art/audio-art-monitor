@@ -38,6 +38,8 @@ import socket
 import struct
 import shutil
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 
@@ -409,12 +411,31 @@ def run_netaudio_cmd(cmd_base, args_variants, timeout):
     errors = []
     for extra in args_variants:
         cmd = cmd_base + extra
+        # netaudio incluido en la app de Windows (sin consola): puede no tener stdout,
+        # así que también se le pide que escriba la salida en un fichero.
+        out_file = os.path.join(tempfile.gettempdir(), f"aam_netaudio_{os.getpid()}.json")
+        env = {**os.environ, "AAM_STDOUT_FILE": out_file}
         try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            os.remove(out_file)
+        except OSError:
+            pass
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                                 env=env, encoding="utf-8", errors="replace")
         except subprocess.TimeoutExpired:
             errors.append(f"[{' '.join(extra)}] timeout {timeout:g}s")
             continue
-        data = _extract_json(out.stdout)
+        except OSError as e:
+            errors.append(f"[{' '.join(extra)}] no se pudo lanzar: {e}")
+            continue
+        stdout = out.stdout or ""
+        if not stdout.strip() and os.path.isfile(out_file):
+            try:
+                with open(out_file, encoding="utf-8", errors="replace") as f:
+                    stdout = f.read()
+            except OSError:
+                pass
+        data = _extract_json(stdout)
         if data is not None:
             return data, None
         msg = (out.stderr or out.stdout).strip().splitlines()
@@ -608,6 +629,8 @@ class DanteCollector:
 
             tx = n.get("tx_channels")
             rx = n.get("rx_channels")
+            if tx is None and m.get("services", {}).get(CHAN_SERVICE):
+                tx = float(len(m["services"][CHAN_SERVICE]))   # sin netaudio: canales TX anunciados por mDNS
             if tx is not None:
                 txc.add_metric([name], tx)
             if rx is not None:
@@ -673,15 +696,41 @@ class DanteCollector:
 
 # ----------------------------------------------------------------- main
 
+def internal_netaudio_cmd():
+    """netaudio incluido dentro de la app (lo ejecuta el propio ejecutable con --run netaudio)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--run", "netaudio"]
+    launcher = os.path.join(HERE, "..", "app", "audioart_monitor.py")
+    return [sys.executable, os.path.abspath(launcher), "--run", "netaudio"]
+
+
+def netaudio_candidates():
+    """Sitios donde suele quedar netaudio instalado (pipx / pip --user / Homebrew), también en Windows."""
+    home = os.path.expanduser("~")
+    c = [shutil.which("netaudio"), os.path.join(home, ".local", "bin", "netaudio"),
+         "/opt/homebrew/bin/netaudio", "/usr/local/bin/netaudio"]
+    if IS_WIN:
+        import glob
+        appdata = os.environ.get("APPDATA", "")
+        local = os.environ.get("LOCALAPPDATA", "")
+        c += [os.path.join(home, ".local", "bin", "netaudio.exe"),
+              os.path.join(home, "pipx", "venvs", "netaudio", "Scripts", "netaudio.exe"),
+              os.path.join(local, "pipx", "pipx", "venvs", "netaudio", "Scripts", "netaudio.exe")]
+        c += sorted(glob.glob(os.path.join(appdata, "Python", "*", "Scripts", "netaudio.exe")), reverse=True)
+        c += sorted(glob.glob(os.path.join(local, "Programs", "Python", "*", "Scripts", "netaudio.exe")), reverse=True)
+    return [x for x in c if x]
+
+
 def find_netaudio(user_cmd):
     if user_cmd:
+        if user_cmd == "internal":
+            return internal_netaudio_cmd()
         p = os.path.expanduser(user_cmd)
         if os.path.isfile(p):          # ruta completa (también en Windows, con barras invertidas)
             return [p]
-        return shlex.split(p)
-    for c in ("netaudio", os.path.expanduser("~/.local/bin/netaudio")):
-        p = shutil.which(c) or (c if os.path.isfile(c) and os.access(c, os.X_OK) else None)
-        if p:
+        return shlex.split(p, posix=not IS_WIN)
+    for p in netaudio_candidates():
+        if os.path.isfile(p) and (IS_WIN or os.access(p, os.X_OK)):
             return [p]
     return None
 
