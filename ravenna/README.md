@@ -30,6 +30,22 @@ Queda como servicio `es.ravenna-monitor` en `/usr/local/ravenna-monitor`: arranc
 
 Prometheus (en Docker Desktop) lo lee en `host.docker.internal:9877` → job de `prometheus-scrape.yml`.
 
+
+## Captura directa (Macs con tarjeta virtual RAVENNA, boundary clocks…)
+
+El monitor lee PTP, SAP y mDNS **directamente de la tarjeta de red** (BPF en macOS, AF_PACKET en Linux),
+igual que tcpdump/Wireshark. Hace falta porque a veces el sistema no entrega esos paquetes a las apps:
+p.ej. el **Merging RAVENNA/AES67 Virtual Audio Device** se queda con el PTP en el Mac, y entonces un
+socket UDP normal no recibe nada aunque `tcpdump` sí lo vea (caso real: Lawo uhd-core de grandmaster
+detrás de un Cisco 9300 boundary clock).
+
+* **macOS:** la primera vez, en la página de estado de la app (o en el menú) pulsa **Dar permiso de captura**
+  y pon tu contraseña. Instala `es.audio-art.bpf-access`, que da lectura de `/dev/bpf*` al grupo *admin*
+  (como ChmodBPF de Wireshark). Quitar: `sudo launchctl bootout system/es.audio-art.bpf-access` y borrar
+  `/Library/LaunchDaemons/es.audio-art.bpf-access.plist`.
+* Sin permiso sigue funcionando con sockets UDP y reintenta la captura cada 30 s (sin reiniciar).
+* Métrica `ravenna_capture_info{iface,mode}`: 1 = captura directa activa. `CAPTURE=off` la desactiva.
+
 ## A mano
 
 ```bash

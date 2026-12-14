@@ -84,8 +84,8 @@ def rr(name, rtype, rdata, cache_flush=False):
 
 
 def mdns_responder(my_ip):
-    dev_inst = "Lawo A__mic8._ravenna._sub._http._tcp.local"
-    ses_inst = "Lawo Stage Box 1._ravenna_session._sub._rtsp._tcp.local"
+    dev_inst = "Lawo A__mic8._http._tcp.local"
+    ses_inst = "Lawo Stage Box 1._rtsp._tcp.local"
     host = "lawo-a-mic8.local"
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

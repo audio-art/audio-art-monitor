@@ -49,6 +49,89 @@ def frozen():
     return getattr(sys, "frozen", False)
 
 
+# ---------------------------------------------------------------- permiso de captura (macOS)
+#
+# El monitor RAVENNA lee PTP/SAP/mDNS directamente de la tarjeta (BPF, como tcpdump/Wireshark) porque
+# a veces macOS no los entrega a las apps (driver de tarjeta de sonido virtual RAVENNA, switch boundary
+# clock...). /dev/bpf* solo lo puede leer root; esto instala, con la contraseña del usuario y una sola
+# vez, un pequeño servicio que da permiso de lectura al grupo "admin" (igual que ChmodBPF de Wireshark).
+
+BPF_LABEL = "es.audio-art.bpf-access"
+BPF_DIR = "/Library/Application Support/Audio Art"
+BPF_INSTALLER = r"""#!/bin/bash
+set -e
+D="/Library/Application Support/Audio Art"
+mkdir -p "$D"
+cat > "$D/bpf-access.sh" <<'EOS'
+#!/bin/bash
+# Audio Art Monitor: permite a los administradores del Mac leer el tráfico de red (BPF).
+# Quitar:  sudo launchctl bootout system/es.audio-art.bpf-access
+#          sudo rm /Library/LaunchDaemons/es.audio-art.bpf-access.plist "/Library/Application Support/Audio Art/bpf-access.sh"
+chgrp admin /dev/bpf* 2>/dev/null
+chmod g+rw /dev/bpf* 2>/dev/null
+exit 0
+EOS
+cat > /Library/LaunchDaemons/es.audio-art.bpf-access.plist <<'EOP'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>es.audio-art.bpf-access</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string>
+    <string>/Library/Application Support/Audio Art/bpf-access.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>60</integer>
+</dict></plist>
+EOP
+chown root:wheel "$D/bpf-access.sh" /Library/LaunchDaemons/es.audio-art.bpf-access.plist
+chmod 755 "$D/bpf-access.sh"
+chmod 644 /Library/LaunchDaemons/es.audio-art.bpf-access.plist
+launchctl bootout system/es.audio-art.bpf-access 2>/dev/null || true
+launchctl bootstrap system /Library/LaunchDaemons/es.audio-art.bpf-access.plist 2>/dev/null || \
+  launchctl load -w /Library/LaunchDaemons/es.audio-art.bpf-access.plist
+/bin/bash "$D/bpf-access.sh"
+"""
+
+
+def bpf_access_ok():
+    """True si este usuario puede abrir algún /dev/bpf (o si no es un Mac)."""
+    if sys.platform != "darwin":
+        return True
+    import glob
+    devs = glob.glob("/dev/bpf*")
+    return any(os.access(d, os.R_OK) for d in devs)
+
+
+def install_bpf_access():
+    """Pide la contraseña de administrador (diálogo de macOS) e instala el permiso. -> (ok, mensaje)"""
+    if sys.platform != "darwin":
+        return False, "solo hace falta en macOS"
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="aam-bpf-", suffix=".sh")
+    with os.fdopen(fd, "w") as f:
+        f.write(BPF_INSTALLER)
+    script = ('do shell script "/bin/bash " & quoted form of "%s" with administrator privileges '
+              'with prompt "%s necesita permiso para leer el reloj PTP y los anuncios de la red de audio '
+              'directamente de la tarjeta de red (como Wireshark)."') % (path, APP_NAME)
+    try:
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout).strip()
+        if "-128" in msg:
+            msg = "cancelado"
+        log.warning("permiso de captura: %s", msg)
+        return False, msg
+    ok = bpf_access_ok()
+    log.info("permiso de captura instalado: %s", "ok" if ok else "sin efecto (¿el usuario no es administrador?)")
+    return ok, "" if ok else "instalado, pero este usuario no es administrador del Mac"
+
+
 def resource_dir():
     """Carpeta con Prometheus, Grafana, plugins y dashboards."""
     if os.environ.get("AAM_RESOURCES"):
@@ -438,6 +521,8 @@ level = warn
             "grafana_url": "http://localhost:%d" % PORTS["grafana"],
             "grafana_admin_password": self.settings["grafana_admin_password"],
             "data_dir": str(self.data),
+            "capture_needed": sys.platform == "darwin" and EDITION != "wireless",
+            "capture_ok": bpf_access_ok(),
             "components": [{"id": n, "label": LABELS[n], "state": self.procs[n].state,
                             "detail": self.procs[n].detail, "port": PORTS[n]} for n in ORDER],
         }

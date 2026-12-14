@@ -31,6 +31,7 @@ import os
 import re
 import socket
 import struct
+import sys
 import threading
 import time
 import urllib.parse
@@ -183,35 +184,50 @@ def recompute_gm():
             ptp_current_gm[d] = s["gm_id"]
             ptp_gm_changes.setdefault(d, 0)
     for d in list(ptp_current_gm):
-        if d not in best:
+        if d not in best and ptp_current_gm[d] is not None:   # avisar solo una vez
             log.warning("PTP dominio %d: sin Announce (grandmaster perdido)", d)
             ptp_current_gm[d] = None
+
+
+def handle_ptp(data, src_ip):
+    """Procesa un paquete PTP (UDP 320) venga del socket o de la captura directa."""
+    if len(data) < 2:
+        return
+    ver = data[1] & 0x0F
+    with lock:
+        if ver == 1:
+            ptp_packets["v1"] += 1   # PTPv1 de Dante, se cuenta pero no se analiza
+            return
+        ptp_packets["v2"] += 1
+        a = parse_ptp_announce(data)
+        if not a:
+            return
+        a["src_ip"] = src_ip
+        a["last_seen"] = now()
+        # El equipo que emite PTP también cuenta como equipo de la red (p.ej. un core Lawo
+        # o un switch boundary clock que no se anuncia por mDNS); si aparece por mDNS se le pone su nombre.
+        dev = devices.get(src_ip)
+        if dev is None:
+            devices[src_ip] = {"name": src_ip, "ip": src_ip, "source": "ptp",
+                               "last_seen": a["last_seen"], "first_seen": a["last_seen"]}
+        else:
+            dev["last_seen"] = a["last_seen"]
+        ptp_sources[(a["domain"], a["src_clock"], a["src_port"])] = a
+        recompute_gm()
 
 
 def ptp_thread():
     try:
         s = mcast_socket(320, [PTP_GROUP])
     except OSError as e:
-        log.error("No se pudo abrir PTP UDP 320 (%s). ¿Ejecutas como root/sudo?", e)
+        log.error("No se pudo abrir PTP UDP 320 (%s)", e)
         return
     log.info("Escuchando PTP en UDP 320")
     while True:
         data, addr = s.recvfrom(2048)
-        if len(data) < 2:
+        if capture_covers_all():       # la captura directa ya lo procesa (el socket solo mantiene el join)
             continue
-        ver = data[1] & 0x0F
-        with lock:
-            if ver == 1:
-                ptp_packets["v1"] += 1   # PTPv1 de Dante, se cuenta pero no se analiza
-                continue
-            ptp_packets["v2"] += 1
-            a = parse_ptp_announce(data)
-            if not a:
-                continue
-            a["src_ip"] = addr[0]
-            a["last_seen"] = now()
-            ptp_sources[(a["domain"], a["src_clock"], a["src_port"])] = a
-            recompute_gm()
+        handle_ptp(data, addr[0])
 
 
 # --------------------------------------------------------------------------- SDP
@@ -322,6 +338,24 @@ def parse_sap(data):
     return deletion, origin, payload.decode("utf-8", "replace")
 
 
+def handle_sap(data, src_ip):
+    r = parse_sap(data)
+    if not r:
+        return
+    deletion, origin, sdp = r
+    info = parse_sdp(sdp)
+    with lock:
+        counters["sap_packets"] += 1
+        if deletion:
+            counters["sap_deletions"] += 1
+            key = (info["origin_ip"] or origin, info["session_id"] or info["name"])
+            if key in streams:
+                log.info("SAP: stream eliminado '%s'", streams[key]["name"])
+                streams[key]["last_seen"] = 0
+            return
+        upsert_stream(info, "sap", origin)
+
+
 def sap_thread():
     try:
         s = mcast_socket(SAP_PORT, SAP_GROUPS)
@@ -331,21 +365,9 @@ def sap_thread():
     log.info("Escuchando SAP en UDP %d (%s)", SAP_PORT, ", ".join(SAP_GROUPS))
     while True:
         data, addr = s.recvfrom(4096)
-        r = parse_sap(data)
-        if not r:
+        if capture_covers_all():
             continue
-        deletion, origin, sdp = r
-        info = parse_sdp(sdp)
-        with lock:
-            counters["sap_packets"] += 1
-            if deletion:
-                counters["sap_deletions"] += 1
-                key = (info["origin_ip"] or origin, info["session_id"] or info["name"])
-                if key in streams:
-                    log.info("SAP: stream eliminado '%s'", streams[key]["name"])
-                    streams[key]["last_seen"] = 0
-                continue
-            upsert_stream(info, "sap", origin)
+        handle_sap(data, addr[0])
 
 
 # --------------------------------------------------------------------------- mDNS / DNS-SD
@@ -481,10 +503,12 @@ class MdnsBrowser:
                 elif rtype == T_TXT:
                     self.txt[name] = val
 
-    def listen(self, sock):
+    def listen(self, sock, passive=False):
         while True:
             try:
                 data, _ = sock.recvfrom(9000)
+                if passive and capture_covers_all():
+                    continue
                 self.handle(data)
             except Exception as e:
                 log.debug("mDNS: paquete ignorado: %s", e)
@@ -519,7 +543,14 @@ class MdnsBrowser:
             ip = self.addr.get(host.lower())
             if not ip:
                 continue
-            label = inst[: -(len(service) + 1)] if inst.lower().endswith("." + service.lower()) else inst
+            # DNS-SD: las instancias de un subtipo (_ravenna._sub._http._tcp) se llaman
+            # "<nombre>._http._tcp.local", así que se quita el servicio base, no el subtipo.
+            base = service.split("._sub.", 1)[-1]
+            label = inst
+            for suf in (service, base):
+                if inst.lower().endswith("." + suf.lower()):
+                    label = inst[: -(len(suf) + 1)]
+                    break
             out.append({"instance": label, "host": host, "ip": ip, "port": port,
                         "seen": self.seen.get(li, 0), "txt": self.txt.get(li, [])})
         return out
@@ -528,7 +559,7 @@ class MdnsBrowser:
         for i, q in enumerate(self.qs):
             threading.Thread(target=self.listen, args=(q,), name="mdns-uni%d" % i, daemon=True).start()
         if self.passive:
-            threading.Thread(target=self.listen, args=(self.passive,), name="mdns-mc", daemon=True).start()
+            threading.Thread(target=self.listen, args=(self.passive, True), name="mdns-mc", daemon=True).start()
         log.info("mDNS: buscando equipos y sesiones RAVENNA cada %.0f s", MDNS_INTERVAL)
         while True:
             self.query([SVC_RAV_DEVICE, SVC_RAV_SESSION, SVC_RTSP])
@@ -625,6 +656,225 @@ def janitor_thread():
             for k in [k for k, s in sessions_rtsp.items() if t - s["last_seen"] > FORGET_AFTER]:
                 del sessions_rtsp[k]
             recompute_gm()
+
+
+# --------------------------------------------------------------------------- captura directa
+#
+# Lee los paquetes PTP / SAP / mDNS directamente de la tarjeta de red, como tcpdump
+# (BPF en macOS, AF_PACKET en Linux). Así llegan aunque el sistema no los entregue a los
+# sockets UDP: p.ej. en un Mac con una tarjeta de sonido virtual RAVENNA cuyo driver se
+# queda con el PTP, o detrás de un switch boundary clock. Si no hay permiso de captura,
+# el exportador sigue con los sockets normales y lo vuelve a intentar cada 30 s.
+
+CAPTURE = os.environ.get("CAPTURE", "auto").lower()       # auto | off
+CAP_RETRY = 30.0
+
+# Filtro BPF clásico: IPv4 + UDP + no fragmentado + puerto destino 319/320/9875/5353
+BPF_PROG = [
+    (0x28, 0, 0, 12),        # 0  ldh [12]                 ethertype
+    (0x15, 0, 11, 0x0800),   # 1  jeq IPv4      ? 2 : 13
+    (0x30, 0, 0, 23),        # 2  ldb [23]                 protocolo IP
+    (0x15, 0, 9, 17),        # 3  jeq UDP       ? 4 : 13
+    (0x28, 0, 0, 20),        # 4  ldh [20]                 flags / offset
+    (0x45, 7, 0, 0x1FFF),    # 5  jset frag     ? 13 : 6
+    (0xB1, 0, 0, 14),        # 6  ldxb 4*([14]&0xf)        longitud cabecera IP
+    (0x48, 0, 0, 16),        # 7  ldh [x+16]               puerto UDP destino
+    (0x15, 3, 0, 319),       # 8  jeq 319       ? 12 : 9
+    (0x15, 2, 0, 320),       # 9  jeq 320       ? 12 : 10
+    (0x15, 1, 0, SAP_PORT),  # 10 jeq 9875      ? 12 : 11
+    (0x15, 0, 1, MDNS_PORT), # 11 jeq 5353      ? 12 : 13
+    (0x06, 0, 0, 0x40000),   # 12 ret aceptar
+    (0x06, 0, 0, 0),         # 13 ret descartar
+]
+
+
+def parse_frame(pkt):
+    """Trama Ethernet -> (ip_origen, puerto_destino, payload UDP) o None."""
+    if len(pkt) < 42:
+        return None
+    off = 12
+    etype = struct.unpack_from("!H", pkt, off)[0]
+    while etype in (0x8100, 0x88A8) and len(pkt) >= off + 6:     # VLAN
+        off += 4
+        etype = struct.unpack_from("!H", pkt, off)[0]
+    if etype != 0x0800:
+        return None
+    ip = off + 2
+    ihl = (pkt[ip] & 0x0F) * 4
+    if pkt[ip + 9] != 17 or len(pkt) < ip + ihl + 8:
+        return None
+    src = socket.inet_ntoa(pkt[ip + 12:ip + 16])
+    udp = ip + ihl
+    dport, ulen = struct.unpack_from("!HH", pkt, udp + 2)
+    end = udp + ulen if ulen >= 8 else len(pkt)
+    return src, dport, bytes(pkt[udp + 8:end])
+
+
+def iface_for_ip(ip):
+    """Nombre de la interfaz que tiene esa IPv4 (macOS: ifconfig, Linux: ip)."""
+    import subprocess
+    try:
+        if sys.platform == "darwin":
+            out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=5).stdout
+            cur = None
+            for line in out.splitlines():
+                m = re.match(r"^(\S+?):\s", line)
+                if m:
+                    cur = m.group(1)
+                elif cur and re.search(r"\binet %s\b" % re.escape(ip), line):
+                    return cur
+        else:
+            import fcntl
+            sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                for _idx, name in socket.if_nameindex():
+                    try:
+                        r = fcntl.ioctl(sk.fileno(), 0x8915, struct.pack("256s", name.encode()[:15]))  # SIOCGIFADDR
+                    except OSError:
+                        continue
+                    if socket.inet_ntoa(r[20:24]) == ip:
+                        return name
+            finally:
+                sk.close()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+class _BpfMac:
+    BIOCSBLEN = 0xC0044266
+    BIOCGBLEN = 0x40044266
+    BIOCSETIF = 0x8020426C
+    BIOCIMMEDIATE = 0x80044270
+    BIOCSETF = 0x80104267
+
+    def __init__(self, iface):
+        import ctypes
+        import errno
+        import fcntl
+        fd, denied = None, False
+        for i in range(256):
+            try:
+                fd = os.open("/dev/bpf%d" % i, os.O_RDONLY)
+                break
+            except FileNotFoundError:
+                break
+            except OSError as e:
+                if e.errno in (errno.EACCES, errno.EPERM):
+                    denied = True
+                    break
+                continue                   # EBUSY: está en uso, probar la siguiente
+        if fd is None:
+            raise PermissionError("sin permiso de captura (/dev/bpf)") if denied else \
+                OSError("no hay dispositivos /dev/bpf libres")
+        try:
+            fcntl.ioctl(fd, self.BIOCSBLEN, struct.pack("I", 1 << 19))
+            fcntl.ioctl(fd, self.BIOCSETIF, struct.pack("16s16x", iface.encode()))
+            fcntl.ioctl(fd, self.BIOCIMMEDIATE, struct.pack("I", 1))
+            prog = b"".join(struct.pack("=HBBI", *ins) for ins in BPF_PROG)
+            self._prog = ctypes.create_string_buffer(prog, len(prog))
+            fcntl.ioctl(fd, self.BIOCSETF, struct.pack("=I4xQ", len(BPF_PROG), ctypes.addressof(self._prog)))
+            self.blen = struct.unpack("I", fcntl.ioctl(fd, self.BIOCGBLEN, struct.pack("I", 0)))[0]
+        except OSError:
+            os.close(fd)
+            raise
+        self.fd = fd
+
+    def packets(self):
+        while True:
+            buf = os.read(self.fd, self.blen)
+            off = 0
+            while off + 18 <= len(buf):
+                caplen, _datalen, hdrlen = struct.unpack_from("=IIH", buf, off + 8)
+                yield buf[off + hdrlen:off + hdrlen + caplen]
+                off += (hdrlen + caplen + 3) & ~3      # BPF_WORDALIGN (4 bytes en macOS)
+
+
+class _PacketLinux:
+    def __init__(self, iface):
+        import ctypes
+        s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+        prog = b"".join(struct.pack("=HBBI", *ins) for ins in BPF_PROG)
+        self._prog = ctypes.create_string_buffer(prog, len(prog))
+        s.setsockopt(socket.SOL_SOCKET, 26,   # SO_ATTACH_FILTER
+                     struct.pack("=H6xQ", len(BPF_PROG), ctypes.addressof(self._prog)))
+        s.bind((iface, 0))
+        self.s = s
+
+    def packets(self):
+        while True:
+            yield self.s.recv(65535)
+
+
+class Capture:
+    def __init__(self):
+        self.state = {}          # iface -> {"mode", "error", "packets"}
+        self.active = set()
+        self.ifaces = []
+        self.mdns_handler = None
+
+    def covers_all(self):
+        return bool(self.ifaces) and all(i in self.active for i in self.ifaces)
+
+    def start(self):
+        if CAPTURE == "off":
+            log.info("Captura directa desactivada (CAPTURE=off): solo sockets UDP")
+            return
+        if not (sys.platform == "darwin" or sys.platform.startswith("linux")):
+            return
+        for ip in BIND_IPS:
+            name = iface_for_ip(ip)
+            if name and name not in self.ifaces:
+                self.ifaces.append(name)
+                self.state[name] = {"mode": "socket", "error": "", "packets": 0}
+                threading.Thread(target=self.run, args=(name,), name="cap-" + name, daemon=True).start()
+            elif not name:
+                log.warning("Captura: no encuentro la interfaz de %s", ip)
+
+    def run(self, iface):
+        warned = False
+        while True:
+            try:
+                dev = _BpfMac(iface) if sys.platform == "darwin" else _PacketLinux(iface)
+            except Exception as e:
+                self.state[iface].update(mode="socket", error=str(e))
+                if not warned:
+                    log.warning("Captura directa en %s no disponible (%s); uso sockets UDP. "
+                                "Reintento cada %.0f s.", iface, e, CAP_RETRY)
+                    warned = True
+                time.sleep(CAP_RETRY)
+                continue
+            log.info("Captura directa activa en %s (PTP, SAP y mDNS leídos de la tarjeta)", iface)
+            self.state[iface].update(mode="bpf" if sys.platform == "darwin" else "packet", error="")
+            self.active.add(iface)
+            try:
+                for pkt in dev.packets():
+                    r = parse_frame(pkt)
+                    if not r:
+                        continue
+                    src, dport, payload = r
+                    self.state[iface]["packets"] += 1
+                    try:
+                        if dport == 320:
+                            handle_ptp(payload, src)
+                        elif dport == SAP_PORT:
+                            handle_sap(payload, src)
+                        elif dport == MDNS_PORT and self.mdns_handler:
+                            self.mdns_handler(payload)
+                    except Exception as e:     # un paquete raro no para la captura
+                        log.debug("Captura: paquete ignorado: %s", e)
+            except Exception as e:
+                log.warning("Captura en %s interrumpida (%s); reintento", iface, e)
+            self.active.discard(iface)
+            self.state[iface].update(mode="socket", error="interrumpida")
+            time.sleep(5)
+
+
+capture = Capture()
+
+
+def capture_covers_all():
+    return capture.covers_all()
 
 
 # --------------------------------------------------------------------------- métricas
@@ -768,6 +1018,14 @@ def render_metrics():
         h("aes67_exporter_events_total", "counter", "Contadores internos del exportador")
         for k, v in counters.items():
             out.append(f"aes67_exporter_events_total{labels(event=k)} {v}")
+        h("ravenna_capture_info", "gauge",
+          "Cómo se leen PTP/SAP/mDNS en cada interfaz: 1 = captura directa, 0 = solo sockets UDP")
+        for ifc, st in sorted(capture.state.items()):
+            out.append("ravenna_capture_info" + labels(iface=ifc, mode=st["mode"], error=st["error"])
+                       + " %d" % (1 if ifc in capture.active else 0))
+        h("ravenna_capture_packets_total", "counter", "Paquetes PTP/SAP/mDNS leídos por captura directa")
+        for ifc, st in sorted(capture.state.items()):
+            out.append("ravenna_capture_packets_total" + labels(iface=ifc) + " %d" % st["packets"])
         h("aes67_exporter_uptime_seconds", "gauge", "Tiempo en marcha del exportador")
         out.append(f"aes67_exporter_uptime_seconds {t - START:.0f}")
     return "\n".join(out) + "\n"
@@ -798,7 +1056,10 @@ def main():
         log.warning("BIND_IPS no definido: el multicast usará la interfaz por defecto.")
     threading.Thread(target=ptp_thread, name="ptp", daemon=True).start()
     threading.Thread(target=sap_thread, name="sap", daemon=True).start()
-    threading.Thread(target=MdnsBrowser().run, name="mdns", daemon=True).start()
+    browser = MdnsBrowser()
+    capture.mdns_handler = browser.handle
+    threading.Thread(target=browser.run, name="mdns", daemon=True).start()
+    capture.start()
     threading.Thread(target=rtsp_thread, name="rtsp", daemon=True).start()
     threading.Thread(target=janitor_thread, name="janitor", daemon=True).start()
     ThreadingHTTPServer(("", METRICS_PORT), Handler).serve_forever()

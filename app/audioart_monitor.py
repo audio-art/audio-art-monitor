@@ -164,6 +164,13 @@ code{background:#1b1d21;padding:1px 5px;border-radius:4px}
 <h1>Audio Art Monitor <span class="small" id="ver"></span></h1>
 <a class="web" href="https://www.audio-art.es" target="_blank">www.audio-art.es</a>
 <div class="btns">%s</div>
+<div id="cap" style="display:none;background:#2a2112;border:1px solid #f5a623;border-radius:8px;padding:12px 14px;margin:10px 0">
+<b class="warn">Falta el permiso de captura de red</b><br>
+<span class="small">El monitor RAVENNA lee el reloj PTP y los anuncios de la red de audio directamente de la tarjeta
+(como Wireshark). Sin este permiso, en algunos Macs no ve el grandmaster ni los equipos. Se concede una sola vez
+con tu contraseña.</span><br>
+<button class="btn" style="margin-top:10px;border:0;cursor:pointer;font:inherit;font-weight:700" onclick="permiso(this)">Dar permiso de captura</button>
+<span id="capmsg" class="small"></span></div>
 <table id="t"></table>
 <p id="ad" class="small"></p>
 <p class="small" id="extra"></p>
@@ -183,10 +190,16 @@ async function upd(){
     document.getElementById('ad').innerHTML=s.edition==='wireless'?'Los equipos inalámbricos se buscan solos en todas las redes cableadas.':'Adaptadores de red cableados: '+
       (s.adapters.length?s.adapters.map(a=>`<code>${esc(a.iface)} ${esc(a.ip)}</code>`).join(' '):'ninguno (conecta uno con IP)')+
       '<br>netaudio: '+(s.netaudio==='internal'?'incluido en la app':(s.netaudio?esc(s.netaudio):'no disponible (sin canales, suscripciones ni ancho de banda)'));
+    document.getElementById('cap').style.display=(s.capture_needed&&!s.capture_ok)?'block':'none';
     document.getElementById('extra').innerHTML='Para editar dashboards en Grafana: usuario <code>admin</code>, contraseña <code>'+
       esc(s.grafana_admin_password)+'</code>. Datos y registros en <code>'+esc(s.data_dir)+'</code>.';
   }catch(e){document.getElementById('t').innerHTML='<tr><td class="bad">Audio Art Monitor está cerrado.</td></tr>'}
 }
+async function permiso(b){b.disabled=true;document.getElementById('capmsg').textContent=' Esperando a la contraseña…';
+  try{const r=await (await fetch('/api/bpf',{method:'POST'})).json();
+    document.getElementById('capmsg').textContent=r.ok?' Listo: el monitor RAVENNA lo usará en unos segundos.':' No se pudo: '+r.msg;
+  }catch(e){document.getElementById('capmsg').textContent=' Error: '+e}
+  b.disabled=false;upd()}
 async function salir(){if(confirm('¿Cerrar Audio Art Monitor? Se para toda la monitorización.')){
   await fetch('/api/quit',{method:'POST'}).catch(()=>{});document.body.innerHTML='<div class="wrap"><h1>Audio Art Monitor cerrado.</h1></div>'}}
 upd();setInterval(upd,2000);
@@ -237,6 +250,9 @@ def start_control_server(sup, quit_cb):
             if self.path == "/api/quit":
                 self.send(200, "{}")
                 threading.Thread(target=quit_cb, daemon=True).start()
+            elif self.path == "/api/bpf":
+                ok, msg = supervisor.install_bpf_access()
+                self.send(200, json.dumps({"ok": ok, "msg": msg}))
             elif self.path == "/api/logs":
                 open_path(sup.logs)
                 self.send(200, "{}")
@@ -278,6 +294,7 @@ def run_menubar(sup, quit_cb, control_url, grafana_url):
             items += [None, self.status_item,
                       rumps.MenuItem("Estado de los monitores…", callback=lambda _: webbrowser.open(control_url)),
                       rumps.MenuItem("Carpeta de registros", callback=lambda _: open_path(sup.logs)),
+                      rumps.MenuItem("Dar permiso de captura de red…", callback=self.permiso),
                       None,
                       rumps.MenuItem("Visitar www.audio-art.es",
                                      callback=lambda _: webbrowser.open("https://www.audio-art.es")),
@@ -292,6 +309,13 @@ def run_menubar(sup, quit_cb, control_url, grafana_url):
             bad = [c["label"] for c in comps if c["state"] in ("error", "puerto ocupado", "no incluido")]
             self.status_item.title = ("● %d de %d funcionando" % (ok, len(comps))) + (
                 "  ·  revisar: " + ", ".join(bad) if bad else "")
+
+        def permiso(self, _):
+            def go():
+                ok, msg = supervisor.install_bpf_access()
+                rumps.notification(supervisor.APP_NAME, "Permiso de captura de red",
+                                   "Concedido. El monitor RAVENNA lo usará en unos segundos." if ok else "No se pudo: " + msg)
+            threading.Thread(target=go, daemon=True).start()
 
         def salir(self, _):
             quit_cb(exit_process=False)
