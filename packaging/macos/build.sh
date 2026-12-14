@@ -42,6 +42,7 @@ python3 -m venv "$B/venv"
 # netaudio va DENTRO de la app (canales TX/RX, suscripciones y ancho de banda de Dante)
 NA_ARGS=()
 if [ "${EDITION:-full}" != "wireless" ] && "$B/venv/bin/pip" install -q netaudio; then
+  "$B/venv/bin/python" packaging/patch_netaudio.py
   NA_ARGS=(--collect-all netaudio --copy-metadata netaudio)
 else
   echo "AVISO: netaudio no incluido (sin canales, suscripciones ni ancho de banda de Dante)"

@@ -40,6 +40,7 @@ $NA_ARGS = @()
 if ($Edition -ne "wireless") {
     & $PY -m pip install -q netaudio
     if ($LASTEXITCODE -eq 0) {
+        Run $PY packaging\patch_netaudio.py
         $NA_ARGS = @("--collect-all", "netaudio", "--copy-metadata", "netaudio")
         Write-Host "netaudio incluido: $(& $PY -m pip show netaudio | Select-String '^Version')"
     } else {
