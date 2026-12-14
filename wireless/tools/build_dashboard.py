@@ -45,7 +45,11 @@ def target(expr, ref="A", legend="", instant=False, fmt="time_series"):
     return t
 
 
-def stat(title, expr, x, y, w=4, h=3, unit="short", steps=None, decimals=0, desc="", text_mode="value"):
+GRAY_NODATA = "#4a4d55"      # sin transmisores: ni rojo ni verde
+
+
+def stat(title, expr, x, y, w=4, h=3, unit="short", steps=None, decimals=0, desc="", text_mode="value",
+         no_value="0"):
     return {
         "id": nid(), "type": "stat", "title": title, "description": desc, "datasource": DS,
         "gridPos": {"x": x, "y": y, "w": w, "h": h},
@@ -54,7 +58,7 @@ def stat(title, expr, x, y, w=4, h=3, unit="short", steps=None, decimals=0, desc
             "unit": unit, "decimals": decimals,
             "color": {"mode": "thresholds"},
             "thresholds": {"mode": "absolute", "steps": steps or [{"color": GREEN, "value": None}]},
-            "noValue": "0"}, "overrides": []},
+            "noValue": no_value}, "overrides": []},
         "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
                     "colorMode": "background", "graphMode": "none", "textMode": text_mode,
                     "justifyMode": "center", "orientation": "auto", "wideLayout": True},
@@ -164,14 +168,17 @@ def build():
          [{"color": "#555", "value": None}, {"color": GREEN, "value": 1}], "short", ""),
         ("Alarmas activas", alarm_count, [{"color": GREEN, "value": None}, {"color": RED, "value": 1}], "short", ""),
         ("Batería mínima", 'min(wireless_tx_battery_minutes{%s})' % SEL,
-         [{"color": RED, "value": None}, {"color": ORANGE, "value": 30}, {"color": GREEN, "value": 60}], "m", ""),
+         [{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0}, {"color": ORANGE, "value": 30},
+          {"color": GREEN, "value": 60}], "m", "—"),
         ("Peor RF (canales activos)",
          'min(max by (%s) (wireless_rf_level_dbm{%s}) unless on (key) (wireless_tx_present == 0))' % (BY, SEL),
-         [{"color": RED, "value": None}, {"color": ORANGE, "value": -85}, {"color": GREEN, "value": -75}], "dBm", ""),
+         [{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": -1000}, {"color": ORANGE, "value": -85},
+          {"color": GREEN, "value": -75}], "dBm", "—"),
     ]
     xs, ws = (10, 15, 20), (5, 5, 4)
     for i, (t, e, st, unit, d) in enumerate(stats):
-        panels.append(stat(t, e, xs[i % 3], y + (i // 3) * 3, w=ws[i % 3], h=3, unit=unit, steps=st))
+        panels.append(stat(t, e, xs[i % 3], y + (i // 3) * 3, w=ws[i % 3], h=3, unit=unit, steps=st,
+                           no_value=d or "0"))
     # fila de texto con leyenda bajo las stats
     panels.append({"id": nid(), "type": "text", "title": "", "transparent": True,
                    "gridPos": {"x": 10, "y": y + 6, "w": 14, "h": 2},
