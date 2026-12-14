@@ -110,6 +110,9 @@ def auto_discovery(cfg, store, devices):
         time.sleep(10)
 
 
+NO_PASSWORD_WARNED = set()
+
+
 def scan(cfg, store, devices, discover, log):
     wifi = bool(cfg.get("discovery_include_wifi"))
     have = {(d.vendor, d.protocol, d.host, d.port) for d in devices}
@@ -119,6 +122,15 @@ def scan(cfg, store, devices, discover, log):
             continue
         if dcfg.get("protocol") == "ssc2":
             if not cfg.get("ssc2_password"):
+                # EW-DX con firmware >= 4: sin contraseña no se puede leer. Se muestra como
+                # "sin conexión" (y en el registro) en vez de ignorarlo sin avisar.
+                name = dcfg.get("name") or dcfg["host"]
+                store.set("wireless_up", {"vendor": "sennheiser", "device": name, "host": dcfg["host"],
+                                          "model": "EW-DX (falta contraseña 3rd party access)"}, 0)
+                if dcfg["host"] not in NO_PASSWORD_WARNED:
+                    NO_PASSWORD_WARNED.add(dcfg["host"])
+                    log.warning("%s (%s) es un EW-DX con firmware >= 4 (SSC v2): necesita la contraseña de "
+                                "3rd party access en 'ssc2_password' del config", name, dcfg["host"])
                 continue
             dcfg["password"] = cfg["ssc2_password"]
         dcfg["_discovered"] = True
