@@ -60,6 +60,7 @@ IS_MAC = platform.system() == "Darwin"
 IS_WIN = platform.system() == "Windows"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_JSON = os.path.join(HERE, "last_netaudio.json")
+NETAUDIO_INTERFACES = ""      # IPs de --interface-ip, para netaudio 0.6
 
 
 # ----------------------------------------------------------------- utilidades
@@ -353,8 +354,12 @@ def _normalize_sub(sub, default_rx_device):
     if isinstance(tx_ch, dict):
         tx_ch = _get(tx_ch, ["name", "channel"])
     tx_dev = _get(sub, ["tx_device_name", "tx_device", "txDevice"])
-    if not tx_ch and not tx_dev:
-        return None        # canal RX sin suscripción
+    st = sub.get("status") if isinstance(sub, dict) else None
+    if isinstance(st, dict) and (str(st.get("state", "")).lower() == "none"
+                                 or str(st.get("status", "")).upper() == "NOT_SUBSCRIBED"):
+        return None        # netaudio 0.6: canal RX sin suscripción
+    if not tx_dev:
+        return None        # canal RX sin suscripción (sin equipo emisor)
     rx_ch = _get(sub, ["rx_channel_name", "rx_channel", "rxChannel", "rx"], "")
     if isinstance(rx_ch, dict):
         rx_ch = _get(rx_ch, ["name", "channel"], "")
@@ -414,7 +419,9 @@ def run_netaudio_cmd(cmd_base, args_variants, timeout):
         # netaudio incluido en la app de Windows (sin consola): puede no tener stdout,
         # así que también se le pide que escriba la salida en un fichero.
         out_file = os.path.join(tempfile.gettempdir(), f"aam_netaudio_{os.getpid()}.json")
-        env = {**os.environ, "AAM_STDOUT_FILE": out_file}
+        env = {**os.environ, "AAM_STDOUT_FILE": out_file, "NETAUDIO_NO_COLOR": "1"}
+        if NETAUDIO_INTERFACES:
+            env["NETAUDIO_INTERFACE"] = NETAUDIO_INTERFACES   # netaudio 0.6: solo las redes de audio
         try:
             os.remove(out_file)
         except OSError:
@@ -751,6 +758,8 @@ def main():
 
     store = Store()
     ips = [x.strip() for x in (args.interface_ip or "").split(",") if x.strip()]
+    global NETAUDIO_INTERFACES
+    NETAUDIO_INTERFACES = ",".join(ips)
     print("Interfaces: " + (", ".join(ips) if ips else "todas"))
     zc = Zeroconf(interfaces=ips) if ips else Zeroconf()
     listener = Listener(store)

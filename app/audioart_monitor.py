@@ -40,36 +40,52 @@ def hide_consoles_on_windows():
 
 # ---------------------------------------------------------------- exportadores (procesos hijos)
 def run_netaudio_cli(argv):
-    """Ejecuta el netaudio incluido en la app como si fuera su comando de consola."""
-    # Sin consola (app de Windows) no hay stdout: la salida JSON va al fichero que pide el exportador.
-    if sys.stdout is None and os.environ.get("AAM_STDOUT_FILE"):
-        sys.stdout = open(os.environ["AAM_STDOUT_FILE"], "w", encoding="utf-8", errors="replace")
+    """Ejecuta el netaudio incluido en la app como si fuera su comando de consola.
+    Nunca deja escapar una excepción: en la app sin consola eso abriría un diálogo de error
+    que se queda esperando y bloquea al exportador."""
+    # Sin consola (app de Windows) no hay stdout/stderr: la salida JSON va al fichero que pide el exportador.
+    if sys.stdout is None:
+        out = os.environ.get("AAM_STDOUT_FILE") or os.devnull
+        sys.stdout = open(out, "w", encoding="utf-8", errors="replace")
     if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w")
+        log_file = os.environ.get("AAM_LOG_FILE")
+        sys.stderr = open(log_file, "a", encoding="utf-8", errors="replace") if log_file else open(os.devnull, "w")
+    os.environ.setdefault("NETAUDIO_NO_COLOR", "1")
     sys.argv = ["netaudio", *argv]
-    func = None
+    rc = 0
     try:
-        from importlib.metadata import entry_points
-        eps = entry_points()
-        eps = eps.select(group="console_scripts") if hasattr(eps, "select") else eps.get("console_scripts", [])
-        func = next((ep.load() for ep in eps if ep.name == "netaudio"), None)
-    except Exception:  # noqa
         func = None
-    if func is None:
-        import netaudio
-        func = getattr(netaudio, "main", None) or getattr(netaudio, "cli", None)
+        try:
+            from importlib.metadata import entry_points
+            eps = entry_points()
+            eps = eps.select(group="console_scripts") if hasattr(eps, "select") else eps.get("console_scripts", [])
+            func = next((ep.load() for ep in eps if ep.name == "netaudio"), None)
+        except Exception:  # noqa
+            func = None
+        if func is None:
+            try:
+                from netaudio.cli import main as func      # netaudio 0.6
+            except ImportError:
+                import netaudio
+                func = getattr(netaudio, "main", None) or getattr(netaudio, "cli", None)
         if func is None:
             import runpy
             runpy.run_module("netaudio", run_name="__main__")
-            return 0
-    try:
-        rc = func()
-    finally:
+        else:
+            r = func()
+            rc = r if isinstance(r, int) else 0
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    except BaseException:  # noqa
+        import traceback
+        traceback.print_exc()
+        rc = 1
+    for st in (sys.stdout, sys.stderr):
         try:
-            sys.stdout.flush()
+            st.flush()
         except Exception:  # noqa
             pass
-    return rc if isinstance(rc, int) else 0
+    return rc
 
 
 def run_component(name, argv):

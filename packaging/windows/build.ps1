@@ -72,6 +72,18 @@ Run $PY -m PyInstaller --noconfirm --clean --windowed `
 $APP = "$B\dist-win\$NAME"
 $R = "$APP\resources"
 
+if ($NA_ARGS.Count -gt 0) {
+    # netaudio 0.6 necesita su motor nativo (netaudio\bin\netaudio-daemon.exe) junto a sus módulos.
+    $NA_SRC = (& $PY -c "import netaudio, os; print(os.path.join(os.path.dirname(netaudio.__file__), 'bin'))").Trim()
+    $NA_DST = "$APP\_internal\netaudio\bin"
+    if ((Test-Path $NA_SRC) -and -not (Test-Path "$NA_DST\netaudio-daemon.exe")) {
+        New-Item -ItemType Directory -Force -Path $NA_DST | Out-Null
+        Copy-Item "$NA_SRC\*" $NA_DST -Force
+    }
+    if (Test-Path "$NA_DST\netaudio-daemon.exe") { Write-Host "motor de netaudio incluido: $NA_DST" }
+    elseif (Test-Path $NA_SRC) { throw "No se pudo incluir el motor de netaudio (netaudio-daemon.exe)" }
+}
+
 Write-Host "== Copiando Prometheus, Grafana, dashboards y marca"
 New-Item -ItemType Directory -Force -Path $R, "$R\dashboards", "$R\brand", "$R\licenses" | Out-Null
 Copy-Item -Recurse "$B\runtime-win\prometheus", "$B\runtime-win\grafana", "$B\runtime-win\grafana-plugins" $R

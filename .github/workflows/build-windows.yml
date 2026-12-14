@@ -60,9 +60,18 @@ jobs:
             "netaudio: " + $st.netaudio
             if ($env:EDITION -ne "wireless" -and -not $st.netaudio) { throw "netaudio no incluido en la app (Dante sin canales/suscripciones)" }
             if ($env:EDITION -ne "wireless") {
-              $na = Start-Process "C:\AAM\$env:N.exe" -ArgumentList "--run","netaudio","--help" -Wait -PassThru
-              "netaudio --help -> código " + $na.ExitCode
-              if ($na.ExitCode -ne 0) { throw "el netaudio incluido no arranca" }
+              # netaudio incluido: versión y una consulta real (sin equipos Dante en el runner: lista vacía)
+              foreach ($a in @(@("--version"), @("--json","device","list"))) {
+                $env:AAM_STDOUT_FILE = "$env:RUNNER_TEMP\na_out.txt"; $env:AAM_LOG_FILE = "$env:RUNNER_TEMP\na_err.txt"
+                Remove-Item $env:AAM_STDOUT_FILE, $env:AAM_LOG_FILE -ErrorAction SilentlyContinue
+                $na = Start-Process "C:\AAM\$env:N.exe" -ArgumentList (@("--run","netaudio") + $a) -PassThru
+                if (-not $na.WaitForExit(180000)) { Stop-Process -Id $na.Id -Force; throw "netaudio $a no termina (180 s)" }
+                "netaudio $a -> código $($na.ExitCode)"
+                if (Test-Path $env:AAM_STDOUT_FILE) { Get-Content $env:AAM_STDOUT_FILE -TotalCount 15 }
+                if (Test-Path $env:AAM_LOG_FILE) { Get-Content $env:AAM_LOG_FILE -Tail 15 }
+                if ($na.ExitCode -ne 0) { throw "el netaudio incluido falla con: $a" }
+              }
+              Remove-Item Env:AAM_STDOUT_FILE, Env:AAM_LOG_FILE
             }
             "Adaptadores: " + (($st.adapters | ForEach-Object { $_.iface + " " + $_.ip }) -join ", ")
             (Invoke-RestMethod "http://127.0.0.1:$($env:G)/api/search?query=") | ForEach-Object { "dashboard: " + $_.title }
