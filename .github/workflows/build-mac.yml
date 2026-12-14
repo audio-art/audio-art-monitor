@@ -17,6 +17,11 @@ on:
         type: choice
         default: completa
         options: [completa, wireless]
+      runner_arm:
+        description: "Máquina de GitHub para Apple Silicon"
+        type: choice
+        default: macos-14
+        options: [macos-14, macos-15, macos-26]
   push:
     tags: ["v*", "wireless-v*"]
 
@@ -54,7 +59,8 @@ jobs:
           fi
           A="${{ github.event.inputs.arquitectura || 'ambas' }}"
           I='{"runner":"macos-15-intel","arch":"x86_64","label":"intel"}'
-          S='{"runner":"macos-15","arch":"arm64","label":"apple-silicon"}'
+          # Apple Silicon (M1/M2/M3/M4). macos-15 arm64 se queda sin máquinas a menudo; macos-14 también es arm64.
+          S='{"runner":"${{ github.event.inputs.runner_arm || 'macos-14' }}","arch":"arm64","label":"apple-silicon"}'
           case "$A" in
             intel) echo "include=[$I]" >> "$GITHUB_OUTPUT" ;;
             apple-silicon) echo "include=[$S]" >> "$GITHUB_OUTPUT" ;;
