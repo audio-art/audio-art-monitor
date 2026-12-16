@@ -25,17 +25,21 @@ def main():
     ap.add_argument("-o", "--out", help="guardar también en este fichero")
     ap.add_argument("-t", "--timeout", type=float, default=30, help="tiempo máx. de recorrido (s)")
     ap.add_argument("--listen", type=float, default=5, help="segundos escuchando streams al final")
+    ap.add_argument("--no-streams", action="store_true",
+                    help="no pedir los valores en streaming (si el equipo corta la conexión)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    cons = ep.EmberConsumer(a.host, a.port, log=logging.getLogger("ember"))
+    cons = ep.EmberConsumer(a.host, a.port, log=logging.getLogger("ember"),
+                            **({"subscribe_streams": False} if a.no_streams else {}))
     print("Conectando a %s:%d ..." % (a.host, a.port), file=sys.stderr)
     cons.connect()
     t0 = time.time()
     last_ka = time.time()
     while time.time() - t0 < a.timeout and not cons.tree_done:
         if not cons.poll():
-            print("el equipo cerró la conexión", file=sys.stderr)
+            print("el equipo cerró la conexión (¿Wisycom Manager u otro programa conectado? "
+                  "Ciérralo y repite; si sigue, prueba con --no-streams)", file=sys.stderr)
             break
         if time.time() - last_ka > 5:
             cons.keepalive()
