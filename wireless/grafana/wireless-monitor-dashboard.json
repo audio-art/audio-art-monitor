@@ -1107,8 +1107,12 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#e5484d",
+                      "color": "#4a4d55",
                       "value": null
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 0
                     },
                     {
                       "color": "#f5a623",
@@ -1146,8 +1150,12 @@
                   "mode": "absolute",
                   "steps": [
                     {
-                      "color": "#e5484d",
+                      "color": "#4a4d55",
                       "value": null
+                    },
+                    {
+                      "color": "#e5484d",
+                      "value": 0
                     },
                     {
                       "color": "#f5a623",

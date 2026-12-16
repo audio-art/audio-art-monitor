@@ -15,8 +15,8 @@ El árbol Ember+ de Wisycom no está documentado, así que:
 Árbol real de un MRK980 (volcado del 16-dic-2026, ver tools/ember_dump.py):
     root (MRK980) / RX1 (Receiver #1) / name, freq_hz, battery, rssi_a, rssi_b, lq_a, lq_b,
                                         squelch_on, audio_routing
-  rssi_* en dBµV (-10..80), lq_* calidad 0-100 por antena, squelch_on=1 -> sin transmisor
-  (y entonces battery=0, que no es una batería vacía). No hay nivel de audio.
+  rssi_* en dBµV (-10..80), lq_* calidad 0-100 por antena, battery=0 -> sin transmisor
+  (no es una batería vacía); squelch_on no es fiable para saber si hay TX y se exporta tal cual. No hay nivel de audio.
 Esos nombres se reconocen directamente (wisycom_param); las reglas de config.json mandan.
 
 Regla: {"match": "Receiver (?P<ch>\\d)/RF Level (?P<ant>[AB])$", "metric": "rf_dbuv"}
@@ -31,6 +31,7 @@ import time
 from core import Device, to_float, dbuv_to_dbm, METRIC_HELP
 from .emberplus import EmberConsumer
 
+METRIC_HELP["wireless_squelch_on"] = "Wisycom: parámetro squelch_on del receptor (tal cual)"
 METRIC_HELP["wireless_emberplus_value"] = "Valor numérico de cualquier parámetro Ember+ (ruta completa)"
 
 CH_RE = re.compile(r"(?:receiver|rx|channel|chan|ch|transmitter|tx|input|output)\s*[_ #.-]?\s*(\d+)", re.I)
@@ -193,17 +194,18 @@ class EmberDevice(Device):
                     self.apply("quality_percent", n, None, kind, max(q), label, lw)
             return
         if lw == "squelch_on":
-            sq = to_float(value)
-            self.cache[(n, "sq", None)] = sq
-            if sq is not None:
-                self.channel(n, kind).set("wireless_tx_present", 0 if sq else 1)
+            # Se exporta tal cual: en el MRK980 real no indica de forma fiable si hay transmisor
+            self.channel(n, kind).set("wireless_squelch_on", 1 if to_float(value) else 0)
             return
         if lw == "battery":
-            # Con el squelch cerrado no hay transmisor: battery=0 no es una batería vacía
-            sq, v = self.cache.get((n, "sq", None)), to_float(value)
-            if v is None or sq or (sq is None and v == 0):
+            # El MRK980 da battery=0 cuando no recibe ningún transmisor: eso es "sin TX",
+            # no una batería vacía. Con batería > 0 hay transmisor enlazado.
+            v = to_float(value)
+            if v is None:
                 return
-            self.apply("battery_percent", n, None, kind, value, label, lw)
+            self.channel(n, kind).set("wireless_tx_present", 1 if v > 0 else 0)
+            if v > 0:
+                self.apply("battery_percent", n, None, kind, v, label, lw)
             return
         if lw == "name":
             if isinstance(value, str) and value.strip():

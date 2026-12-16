@@ -281,11 +281,11 @@ def build():
                                        {"color": RED, "value": -3}])]),
             ovr("Audio (%)", [{"id": "decimals", "value": 0}]),
             ovr("Batería (%)", [bg, {"id": "decimals", "value": 0},
-                                 thr([{"color": RED, "value": None}, {"color": ORANGE, "value": 20},
-                                      {"color": GREEN, "value": 40}])]),
+                                 thr([{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0},
+                                      {"color": ORANGE, "value": 20}, {"color": GREEN, "value": 40}])]),
             ovr("Batería (min)", [bg, {"id": "unit", "value": "m"},
-                                   thr([{"color": RED, "value": None}, {"color": ORANGE, "value": 30},
-                                        {"color": GREEN, "value": 60}])]),
+                                   thr([{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0},
+                                        {"color": ORANGE, "value": 30}, {"color": GREEN, "value": 60}])]),
             ovr("TX", [bg, {"id": "mappings", "value": [{"type": "value", "options": {
                 "0": {"text": "SIN TX", "color": "#555"}, "1": {"text": "OK", "color": GREEN}}}]}]),
             ovr("Mute TX", [{"id": "mappings", "value": [{"type": "value", "options": {
