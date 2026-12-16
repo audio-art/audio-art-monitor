@@ -368,7 +368,20 @@ def discover(subnets=None, listen=6.0, max_prefix=22, extra_hosts=None, quiet=Fa
     say = (lambda *a: None) if quiet else (lambda *a: print(*a, file=sys.stderr))
     ifaces = local_networks(include_wifi)
     local_ips = [ip for ip, _ in ifaces]
-    nets = [ipaddress.ip_network(s, strict=False) for s in subnets] if subnets else [n for _, n in ifaces]
+    if subnets:
+        nets = [ipaddress.ip_network(s, strict=False) for s in subnets]
+    else:
+        # Una red con máscara muy grande (192.168.0.0/16, 10.0.0.0/8...) no se barre entera: se barre
+        # el /24 donde está el ordenador, que es donde suelen estar los receptores. (mDNS y los
+        # anuncios multicast de Shure siguen viendo toda la red.)
+        nets = []
+        for ip, n in ifaces:
+            if n.prefixlen < max_prefix:
+                n24 = ipaddress.ip_network("%s/24" % ip, strict=False)
+                log.info("red %s muy grande: barro %s (alrededor de %s)", n, n24, ip)
+                n = n24
+            if n not in nets:
+                nets.append(n)
     hosts = hosts_of(nets, max_prefix)
     for h in extra_hosts or []:
         if h not in hosts:
