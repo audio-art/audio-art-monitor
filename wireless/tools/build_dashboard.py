@@ -375,9 +375,11 @@ def build():
         "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
     })
     panels.append(stat("Batería (min)", 'wireless_tx_battery_minutes{key="$canal"}', 18, y, w=3, h=4, unit="m",
-                       steps=[{"color": RED, "value": None}, {"color": ORANGE, "value": 30}, {"color": GREEN, "value": 60}]))
+                       steps=[{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0}, {"color": ORANGE, "value": 30},
+                              {"color": GREEN, "value": 60}], no_value="—"))
     panels.append(stat("Batería (%)", 'wireless_tx_battery_percent{key="$canal"}', 21, y, w=3, h=4, unit="percent",
-                       steps=[{"color": RED, "value": None}, {"color": ORANGE, "value": 20}, {"color": GREEN, "value": 40}]))
+                       steps=[{"color": GRAY_NODATA, "value": None}, {"color": RED, "value": 0}, {"color": ORANGE, "value": 20},
+                              {"color": GREEN, "value": 40}], no_value="—"))
     panels.append(stat("Frecuencia", 'wireless_frequency_hz{key="$canal"}', 18, y + 4, w=3, h=4, unit="hertz",
                        decimals=3, steps=[{"color": "#2b2b2b", "value": None}]))
     p = stat("Transmisor", 'wireless_tx_present{key="$canal"}', 21, y + 4, w=3, h=4,
