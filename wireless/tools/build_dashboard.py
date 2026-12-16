@@ -333,7 +333,8 @@ def build():
     y += 6
 
     # ------------------------------------------------------ RF circular
-    panels.append({"id": nid(), "type": "row", "title": "RF circular por canal  (una vuelta = rango de tiempo elegido)",
+    panels.append({"id": nid(), "type": "row",
+                   "title": "RF circular por canal  ·  elige arriba «Ver equipo» / «Ver canal» para centrarte en unos pocos",
                    "collapsed": False, "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "panels": []})
     y += 1
     panels.append(polar_panel(0, y))
@@ -388,11 +389,47 @@ def build():
     p["fieldConfig"]["defaults"]["noValue"] = "?"
     panels.append(p)
 
-    for p in panels:          # el texto de las stats va arriba a la izquierda, limpio
+    # ------------------------------------------------- detalle por IEM
+    y += 8
+    panels.append({"id": nid(), "type": "row", "title": "IEM · ${iem:text}", "repeat": "iem",
+                   "collapsed": False, "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "panels": []})
+    y += 1
+    panels.append({
+        "id": nid(), "type": "timeseries", "title": "Audio · ${iem:text}", "datasource": DS,
+        "gridPos": {"x": 0, "y": y, "w": 15, "h": 7},
+        "targets": [target('wireless_audio_level_percent{key="$iem"}', "A", "Audio {{side}} %"),
+                    target('wireless_audio_level_dbfs{key="$iem"} + 100', "B", "Audio (dBFS+100)")],
+        "description": "Nivel de audio que envía el transmisor IEM (0-100; el dBFS desplazado +100).",
+        "fieldConfig": {"defaults": {"min": 0, "max": 100, "custom": {"lineWidth": 1, "fillOpacity": 8,
+                                                                       "showPoints": "never"}}, "overrides": []},
+        "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+    })
+    p = stat("RF", 'wireless_rf_muted{key="$iem"}', 15, y, w=3, h=7,
+             steps=[{"color": GREEN, "value": None}, {"color": RED, "value": 1}])
+    p["fieldConfig"]["defaults"]["mappings"] = [{"type": "value", "options": {"0": {"text": "EMITIENDO"},
+                                                                              "1": {"text": "RF MUTE"}}}]
+    p["fieldConfig"]["defaults"]["noValue"] = "—"
+    panels.append(p)
+    panels.append(stat("Potencia", 'wireless_tx_rf_power_mw{key="$iem"}', 18, y, w=3, h=7, unit="mwatt",
+                       steps=[{"color": "#2b2b2b", "value": None}], no_value="—"))
+    panels.append(stat("Frecuencia", 'wireless_frequency_hz{key="$iem"}', 21, y, w=3, h=7, unit="hertz",
+                       decimals=3, steps=[{"color": "#2b2b2b", "value": None}], no_value="—"))
+
+    # Las filas IEM van plegadas (se abren con un clic): si no hay IEM no ocupan sitio
+    iem_row = next(q for q in panels if q.get("repeat") == "iem")
+    i = panels.index(iem_row)
+    iem_row["panels"], iem_row["collapsed"] = panels[i + 1:], True
+    del panels[i + 1:]
+
+    for p in panels + iem_row["panels"]:   # el texto de las stats va arriba a la izquierda, limpio
         if p["type"] == "stat":
             p["options"]["text"] = {"titleSize": 12}
 
-    canal_query = 'wireless_channel_key{kind="rx",%s}' % SEL
+    # Foco: «Ver equipo» / «Ver canal» / «Ver IEM» solo afectan a las gráficas circulares y a los detalles;
+    # los contadores, alarmas y tablas de arriba siguen mostrando todo (visión general).
+    FOCO = SEL + ',device=~"$fdev"'
+    canal_query = 'wireless_channel_key{kind="rx",%s}' % FOCO
+    iem_query = 'wireless_channel_key{kind="iem",%s}' % FOCO
     dash = {
         "__requires": [
             {"type": "grafana", "id": "grafana", "name": "Grafana", "version": "10.4.0"},
@@ -421,9 +458,23 @@ def build():
              "definition": 'label_values(wireless_up{vendor=~"$vendor"}, device)',
              "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"},
              "refresh": 2, "sort": 1},
-            {"name": "canal", "label": "Canal", "type": "query", "datasource": DS,
+            {"name": "fdev", "label": "Ver equipo", "type": "query", "datasource": DS,
+             "description": "Gráficas circulares y detalles solo de estos equipos (lo de arriba sigue viéndolo todo)",
+             "query": {"query": 'label_values(wireless_up{%s}, device)' % SEL, "refId": "F"},
+             "definition": 'label_values(wireless_up{%s}, device)' % SEL,
+             "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"},
+             "refresh": 2, "sort": 1},
+            {"name": "canal", "label": "Ver canal", "type": "query", "datasource": DS,
+             "description": "Canales de receptor con gráfica circular y detalle",
              "query": {"query": "query_result(%s)" % canal_query, "refId": "C"},
              "definition": "query_result(%s)" % canal_query,
+             "regex": '/key="(?<value>[^"]+)",\\s*kind="[^"]*",\\s*label="(?<text>[^"]+)"/',
+             "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"},
+             "refresh": 2, "sort": 1},
+            {"name": "iem", "label": "Ver IEM", "type": "query", "datasource": DS,
+             "description": "Transmisores IEM con detalle",
+             "query": {"query": "query_result(%s)" % iem_query, "refId": "I"},
+             "definition": "query_result(%s)" % iem_query,
              "regex": '/key="(?<value>[^"]+)",\\s*kind="[^"]*",\\s*label="(?<text>[^"]+)"/',
              "multi": True, "includeAll": True, "current": {"text": "All", "value": "$__all"},
              "refresh": 2, "sort": 1},

@@ -116,18 +116,66 @@
         "sort": 1
       },
       {
-        "name": "canal",
-        "label": "Canal",
+        "name": "fdev",
+        "label": "Ver equipo",
         "type": "query",
         "datasource": {
           "type": "prometheus",
           "uid": "${ds}"
         },
+        "description": "Gráficas circulares y detalles solo de estos equipos (lo de arriba sigue viéndolo todo)",
         "query": {
-          "query": "query_result(wireless_channel_key{kind=\"rx\",vendor=~\"$vendor\",device=~\"$device\"})",
+          "query": "label_values(wireless_up{vendor=~\"$vendor\",device=~\"$device\"}, device)",
+          "refId": "F"
+        },
+        "definition": "label_values(wireless_up{vendor=~\"$vendor\",device=~\"$device\"}, device)",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2,
+        "sort": 1
+      },
+      {
+        "name": "canal",
+        "label": "Ver canal",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds}"
+        },
+        "description": "Canales de receptor con gráfica circular y detalle",
+        "query": {
+          "query": "query_result(wireless_channel_key{kind=\"rx\",vendor=~\"$vendor\",device=~\"$device\",device=~\"$fdev\"})",
           "refId": "C"
         },
-        "definition": "query_result(wireless_channel_key{kind=\"rx\",vendor=~\"$vendor\",device=~\"$device\"})",
+        "definition": "query_result(wireless_channel_key{kind=\"rx\",vendor=~\"$vendor\",device=~\"$device\",device=~\"$fdev\"})",
+        "regex": "/key=\"(?<value>[^\"]+)\",\\s*kind=\"[^\"]*\",\\s*label=\"(?<text>[^\"]+)\"/",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2,
+        "sort": 1
+      },
+      {
+        "name": "iem",
+        "label": "Ver IEM",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds}"
+        },
+        "description": "Transmisores IEM con detalle",
+        "query": {
+          "query": "query_result(wireless_channel_key{kind=\"iem\",vendor=~\"$vendor\",device=~\"$device\",device=~\"$fdev\"})",
+          "refId": "I"
+        },
+        "definition": "query_result(wireless_channel_key{kind=\"iem\",vendor=~\"$vendor\",device=~\"$device\",device=~\"$fdev\"})",
         "regex": "/key=\"(?<value>[^\"]+)\",\\s*kind=\"[^\"]*\",\\s*label=\"(?<text>[^\"]+)\"/",
         "multi": true,
         "includeAll": true,
@@ -452,7 +500,7 @@
       "id": 6,
       "type": "stat",
       "title": "Batería mínima",
-      "description": "Batería más baja de los transmisores encendidos, en %",
+      "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"
@@ -1515,7 +1563,7 @@
     {
       "id": 12,
       "type": "row",
-      "title": "RF circular por canal  (una vuelta = rango de tiempo elegido)",
+      "title": "RF circular por canal  ·  elige arriba «Ver equipo» / «Ver canal» para centrarte en unos pocos",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -2143,6 +2191,305 @@
           "titleSize": 12
         }
       }
+    },
+    {
+      "id": 21,
+      "type": "row",
+      "title": "IEM · ${iem:text}",
+      "repeat": "iem",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 22,
+          "type": "timeseries",
+          "title": "Audio · ${iem:text}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 15,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds}"
+              },
+              "expr": "wireless_audio_level_percent{key=\"$iem\"}",
+              "refId": "A",
+              "legendFormat": "Audio {{side}} %",
+              "range": true,
+              "instant": false,
+              "format": "time_series"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds}"
+              },
+              "expr": "wireless_audio_level_dbfs{key=\"$iem\"} + 100",
+              "refId": "B",
+              "legendFormat": "Audio (dBFS+100)",
+              "range": true,
+              "instant": false,
+              "format": "time_series"
+            }
+          ],
+          "description": "Nivel de audio que envía el transmisor IEM (0-100; el dBFS desplazado +100).",
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 100,
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 8,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 23,
+          "type": "stat",
+          "title": "RF",
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "gridPos": {
+            "x": 15,
+            "y": 43,
+            "w": 3,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds}"
+              },
+              "expr": "wireless_rf_muted{key=\"$iem\"}",
+              "refId": "A",
+              "legendFormat": "",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "#64db1a",
+                    "value": null
+                  },
+                  {
+                    "color": "#e5484d",
+                    "value": 1
+                  }
+                ]
+              },
+              "noValue": "—",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "EMITIENDO"
+                    },
+                    "1": {
+                      "text": "RF MUTE"
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "orientation": "auto",
+            "wideLayout": true,
+            "text": {
+              "titleSize": 12
+            }
+          }
+        },
+        {
+          "id": 24,
+          "type": "stat",
+          "title": "Potencia",
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 43,
+            "w": 3,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds}"
+              },
+              "expr": "wireless_tx_rf_power_mw{key=\"$iem\"}",
+              "refId": "A",
+              "legendFormat": "",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "mwatt",
+              "decimals": 0,
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "#2b2b2b",
+                    "value": null
+                  }
+                ]
+              },
+              "noValue": "—"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "orientation": "auto",
+            "wideLayout": true,
+            "text": {
+              "titleSize": 12
+            }
+          }
+        },
+        {
+          "id": 25,
+          "type": "stat",
+          "title": "Frecuencia",
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "gridPos": {
+            "x": 21,
+            "y": 43,
+            "w": 3,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${ds}"
+              },
+              "expr": "wireless_frequency_hz{key=\"$iem\"}",
+              "refId": "A",
+              "legendFormat": "",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "hertz",
+              "decimals": 3,
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "#2b2b2b",
+                    "value": null
+                  }
+                ]
+              },
+              "noValue": "—"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "orientation": "auto",
+            "wideLayout": true,
+            "text": {
+              "titleSize": 12
+            }
+          }
+        }
+      ]
     }
   ]
 }
