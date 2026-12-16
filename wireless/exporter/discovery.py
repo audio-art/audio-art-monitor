@@ -339,7 +339,12 @@ def identify_ember(host, port=EMBER_PORT):
             tops = [e for p, e in c.elements.items() if len(p) == 1]
             if tops and any(len(p) == 2 for p in c.elements):
                 break
-        names = [e.identifier for p, e in sorted(c.elements.items()) if len(p) <= 2]
+        for p, e in sorted(c.elements.items()):
+            if len(p) <= 2:
+                names.append(e.identifier)
+                d = e.f.get("description")
+                if isinstance(d, str) and d.strip() and len(p) == 1:
+                    names.insert(0, d.strip())      # Wisycom: raíz "root" con descripción "MRK980"
     except (OSError, ConnectionError):
         pass
     finally:

@@ -12,6 +12,13 @@ El árbol Ember+ de Wisycom no está documentado, así que:
   3) Puedes añadir reglas exactas en config.json ("rules") cuando tengamos
      el volcado real (tools/ember_dump.py).
 
+Árbol real de un MRK980 (volcado del 16-dic-2026, ver tools/ember_dump.py):
+    root (MRK980) / RX1 (Receiver #1) / name, freq_hz, battery, rssi_a, rssi_b, lq_a, lq_b,
+                                        squelch_on, audio_routing
+  rssi_* en dBµV (-10..80), lq_* calidad 0-100 por antena, squelch_on=1 -> sin transmisor
+  (y entonces battery=0, que no es una batería vacía). No hay nivel de audio.
+Esos nombres se reconocen directamente (wisycom_param); las reglas de config.json mandan.
+
 Regla: {"match": "Receiver (?P<ch>\\d)/RF Level (?P<ant>[AB])$", "metric": "rf_dbuv"}
 Métricas de regla: rf_dbuv, rf_dbm, rf_auto, quality_percent, audio_percent,
 audio_dbfs, battery_percent, battery_minutes, frequency, name, audio_mute,
@@ -29,6 +36,9 @@ METRIC_HELP["wireless_emberplus_value"] = "Valor numérico de cualquier parámet
 CH_RE = re.compile(r"(?:receiver|rx|channel|chan|ch|transmitter|tx|input|output)\s*[_ #.-]?\s*(\d+)", re.I)
 IEM_MODEL_RE = re.compile(r"MTK|MTP|IEM", re.I)
 IEM_NODE_RE = re.compile(r"^(transmitter|iem)", re.I)
+# Nombres de parámetro del árbol Ember+ de Wisycom (MRK980)
+WISY_AB_RE = re.compile(r"^(rssi|lq)_([ab])$", re.I)
+WISY_NAMES = {"name", "freq_hz", "battery", "squelch_on", "audio_routing"}
 
 
 def heuristic(last, full):
@@ -115,6 +125,12 @@ class EmberDevice(Device):
         self.log.info("árbol Ember+ recorrido: %d elementos, %d parámetros",
                       len(self.cons.elements), n)
         self.device_info(elements=len(self.cons.elements), family="emberplus")
+        # Modelo: la descripción del nodo raíz (Wisycom pone ahí "MRK980")
+        if not self.cfg.get("model"):
+            for p, e in sorted(self.cons.elements.items()):
+                if len(p) == 1 and e.kind == "node" and e.f.get("description"):
+                    self.set_model(str(e.f["description"]).strip())
+                    break
 
     # ------------------------------------------------------------------
     def on_param(self, el):
@@ -151,12 +167,52 @@ class EmberDevice(Device):
                 value = value * float(r.get("scale", 1)) + float(r.get("offset", 0))
             self.apply(metric, ch, ant, kind, value, label, last)
             return
+        lw = last.lower()
+        if lw in WISY_NAMES or WISY_AB_RE.match(lw):
+            self.wisycom_param(lw, path, value, label)
+            return
         if not self.use_heuristics:
             return
         metric, ant = heuristic(last, path)
         if metric:
             kind = self.kind_of(path)
             self.apply(metric, self.guess_ch(path), ant, kind, value, label, last)
+
+    def wisycom_param(self, lw, path, value, label):
+        n, kind = self.guess_ch(path), self.kind_of(path)
+        m = WISY_AB_RE.match(lw)
+        if m:
+            what, ant = m.group(1).lower(), m.group(2).upper()
+            if what == "rssi":
+                self.apply("rf_dbuv", n, ant, kind, value, label, lw)
+            else:
+                # calidad por antena: el receptor usa la mejor de las dos
+                self.cache[(n, "lq", ant)] = to_float(value)
+                q = [v for (c, k, _), v in self.cache.items() if c == n and k == "lq" and v is not None]
+                if q:
+                    self.apply("quality_percent", n, None, kind, max(q), label, lw)
+            return
+        if lw == "squelch_on":
+            sq = to_float(value)
+            self.cache[(n, "sq", None)] = sq
+            if sq is not None:
+                self.channel(n, kind).set("wireless_tx_present", 0 if sq else 1)
+            return
+        if lw == "battery":
+            # Con el squelch cerrado no hay transmisor: battery=0 no es una batería vacía
+            sq, v = self.cache.get((n, "sq", None)), to_float(value)
+            if v is None or sq or (sq is None and v == 0):
+                return
+            self.apply("battery_percent", n, None, kind, value, label, lw)
+            return
+        if lw == "name":
+            if isinstance(value, str) and value.strip():
+                self.apply("name", n, None, kind, value.strip(), label, lw)
+            return
+        if lw == "freq_hz":
+            self.apply("frequency", n, None, kind, value, label, lw)
+            return
+        # audio_routing: es una configuración, no un nivel de audio
 
     def kind_of(self, path):
         """iem si el equipo es un transmisor (MTK/MTP) o la ruta cuelga de un nodo 'Transmitter'."""
