@@ -78,6 +78,7 @@ class ShureDevice(Device):
         self.fw = ""
         self.devid = ""
         self.tx_model = {}
+        self.batt_real_pct = {}   # canal -> True si el TX da % real (baterías Shure SB9xx)
 
     # ---------------------------------------------------------------- red
     def send(self, cmd):
@@ -231,20 +232,39 @@ class ShureDevice(Device):
                 self.tx_model[n] = val
             else:
                 self.tx_model.pop(n, None)
+                self.batt_real_pct.pop(n, None)
                 for m in ("wireless_tx_battery_percent", "wireless_tx_battery_minutes",
-                          "wireless_tx_battery_bars", "wireless_tx_muted"):
+                          "wireless_tx_battery_bars", "wireless_tx_muted",
+                          "wireless_tx_battery_info"):
                     self.store.clear(m, {"device": self.name, "channel": str(n)})
             self.store.clear("wireless_channel_info", {"device": self.name, "channel": str(n)})
             ch.set("wireless_channel_info", 1, tx_model=val if present else "")
         elif key in ("TX_BATT_BARS", "BATT_BARS"):
+            lab = {"device": self.name, "channel": str(n)}
             if num is not None and 0 <= num <= 5:
                 ch.set("wireless_tx_battery_bars", num)
+                # Pilas AA (ALKA/NIMH/LITH) no dan % ni minutos: estimamos el % con las barras
+                if not self.batt_real_pct.get(n):
+                    ch.set("wireless_tx_battery_percent", num * 20)
+            else:
+                self.store.clear("wireless_tx_battery_bars", lab)
+                if not self.batt_real_pct.get(n):
+                    self.store.clear("wireless_tx_battery_percent", lab)
         elif key in ("TX_BATT_MINS", "BATT_RUN_TIME"):
             if num is not None and 0 <= num <= 65532:
                 ch.set("wireless_tx_battery_minutes", num)
+            else:
+                self.store.clear("wireless_tx_battery_minutes", {"device": self.name, "channel": str(n)})
+        elif key == "TX_BATT_TYPE":
+            self.store.clear("wireless_tx_battery_info", {"device": self.name, "channel": str(n)})
+            if V not in ("UNKN", "UNKNOWN", ""):
+                ch.set("wireless_tx_battery_info", 1, type=val)
         elif key in ("TX_BATT_CHARGE_PERCENT", "BATT_CHARGE"):
             if num is not None and 0 <= num <= 100:
+                self.batt_real_pct[n] = True
                 ch.set("wireless_tx_battery_percent", num)
+            else:
+                self.batt_real_pct[n] = False   # se queda la estimación por barras
         elif key in ("TX_BATT_HEALTH_PERCENT", "BATT_HEALTH"):
             if num is not None and 0 <= num <= 100:
                 ch.set("wireless_tx_battery_health_percent", num)

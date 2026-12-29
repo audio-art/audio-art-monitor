@@ -30,6 +30,7 @@ METRIC_HELP = {
     "wireless_tx_battery_percent": "Carga de la batería del transmisor en %",
     "wireless_tx_battery_minutes": "Autonomía restante del transmisor en minutos",
     "wireless_tx_battery_bars": "Barras de batería del transmisor (0-5)",
+    "wireless_tx_battery_info": "Tipo de batería del transmisor (etiqueta type: ALKA, NIMH, LITH, LION…)",
     "wireless_tx_battery_health_percent": "Salud de la batería en %",
     "wireless_tx_battery_temperature_celsius": "Temperatura de la batería",
     "wireless_tx_muted": "1 si el transmisor está en mute",
