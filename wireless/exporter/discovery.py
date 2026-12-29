@@ -452,9 +452,20 @@ def discover(subnets=None, listen=6.0, max_prefix=22, extra_hosts=None, quiet=Fa
         em = {h: ex.submit(identify_ember, h) for h, p in tcp if p == EMBER_PORT}
         for h, f in sh.items():
             info = f.result()
-            if info or (h, SHURE_PORT) in tcp:
-                add({"vendor": "shure", "host": h, "model": info.get("model", ""),
-                     "name": info.get("id") or "%s-%s" % (info.get("model") or "SHURE", h.split(".")[-1])})
+            if not info and (h, SHURE_PORT) not in tcp:
+                # Anuncia Shure por SLP pero no contesta en 2202: suele ser la IP de Dante de un
+                # Axient (AD4/ADTQ). Los datos van por su interfaz de control.
+                log.info("Shure en %s (%s) no contesta en el puerto 2202: ¿IP de Dante? "
+                         "Usa la IP de la interfaz de control", h, slp_result.get(h, "tcp"))
+                continue
+            model = info.get("model", "")
+            cfg = {"vendor": "shure", "host": h, "model": model,
+                   "name": info.get("id") or "%s-%s" % (model or "SHURE", h.split(".")[-1])}
+            from drivers.shure import classify
+            if model and classify(model)[0] == "unknown":
+                cfg["enabled"] = False      # p.ej. un cargador SBRC: no es un receptor ni un IEM
+                cfg["_nota"] = "Shure %s: no es un receptor ni un IEM conocido" % model
+            add(cfg)
         for h, f in em.items():
             names = f.result()
             text = " ".join(names)
