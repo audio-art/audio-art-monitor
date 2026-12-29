@@ -43,7 +43,7 @@ jobs:
     steps:
       - id: m
         run: |
-          REF="${{ github.ref_name }}"
+          REF="${{ github.ref_name }}"; REF="${REF/v./v}"   # tolera «v.0.1.3»
           if [[ "$REF" == wireless-v* || "${{ github.event.inputs.edicion }}" == "wireless" ]]; then
             echo "edition=wireless" >> "$GITHUB_OUTPUT"
             echo "app=Audio Art Wireless Monitor" >> "$GITHUB_OUTPUT"

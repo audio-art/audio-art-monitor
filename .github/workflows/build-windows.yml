@@ -26,7 +26,7 @@ jobs:
       - name: Edición, puertos y nombre de la release
         shell: bash
         run: |
-          REF="${{ github.ref_name }}"
+          REF="${{ github.ref_name }}"; REF="${REF/v./v}"   # tolera «v.0.1.3»
           if [ "$EDITION" = wireless ]; then
             { echo "N=Audio Art Wireless Monitor"; echo "G=3310"; echo "C=9398"
               echo "REL_TAG=wireless-monitor-${REF#wireless-}"; echo "REL_NAME=Wireless-Monitor-audio-art ${REF#wireless-}"; } >> "$GITHUB_ENV"
