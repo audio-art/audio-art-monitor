@@ -60,7 +60,8 @@ IS_MAC = platform.system() == "Darwin"
 IS_WIN = platform.system() == "Windows"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_JSON = os.path.join(HERE, "last_netaudio.json")
-NETAUDIO_INTERFACES = ""      # IPs de --interface-ip, para netaudio 0.6
+NETAUDIO_INTERFACES = ""      # IPs de --interface-ip
+NETAUDIO_IFACE_OK = True      # False si netaudio no acepta NETAUDIO_INTERFACE: se deja de pasar
 
 
 # ----------------------------------------------------------------- utilidades
@@ -411,8 +412,42 @@ def _extract_json(txt):
         return None
 
 
+def netaudio_iface_value(ips_csv):
+    """Valor para NETAUDIO_INTERFACE. netaudio espera el NOMBRE del adaptador (en8, eth0),
+    no su IP: con "10.2.4.54" falla con "Configured interface ... was not found".
+    Se traduce cada IP a su adaptador; si no se puede, o hay varios, se devuelve None
+    (netaudio busca entonces en todas las interfaces)."""
+    ips = [x.strip() for x in (ips_csv or "").split(",") if x.strip()]
+    if not ips:
+        return None
+    names = []
+    try:
+        import ifaddr  # dependencia de zeroconf
+        by_ip = {}
+        for a in ifaddr.get_adapters():
+            for ip in a.ips:
+                if isinstance(ip.ip, str):
+                    # Windows: nice_name es el nombre que se ve ("Ethernet 2"); macOS/Linux: name (en8)
+                    by_ip[ip.ip] = (a.nice_name if IS_WIN else a.name)
+        for ip in ips:
+            n = by_ip.get(ip)
+            if not n:
+                return None
+            if n not in names:
+                names.append(n)
+    except Exception:
+        return None
+    return names[0] if len(names) == 1 else None
+
+
+def _iface_not_found(text):
+    t = (text or "").lower()
+    return "configured interface" in t and "not found" in t
+
+
 def run_netaudio_cmd(cmd_base, args_variants, timeout):
     """Prueba varias sintaxis; devuelve (json, None) o (None, errores)."""
+    global NETAUDIO_IFACE_OK
     errors = []
     for extra in args_variants:
         cmd = cmd_base + extra
@@ -420,8 +455,9 @@ def run_netaudio_cmd(cmd_base, args_variants, timeout):
         # así que también se le pide que escriba la salida en un fichero.
         out_file = os.path.join(tempfile.gettempdir(), f"aam_netaudio_{os.getpid()}.json")
         env = {**os.environ, "AAM_STDOUT_FILE": out_file, "NETAUDIO_NO_COLOR": "1"}
-        if NETAUDIO_INTERFACES:
-            env["NETAUDIO_INTERFACE"] = NETAUDIO_INTERFACES   # netaudio 0.6: solo las redes de audio
+        iface = netaudio_iface_value(NETAUDIO_INTERFACES) if NETAUDIO_IFACE_OK else None
+        if iface:
+            env["NETAUDIO_INTERFACE"] = iface   # solo la red de audio (nombre del adaptador)
         try:
             os.remove(out_file)
         except OSError:
@@ -445,6 +481,11 @@ def run_netaudio_cmd(cmd_base, args_variants, timeout):
         data = _extract_json(stdout)
         if data is not None:
             return data, None
+        if iface and _iface_not_found((out.stderr or "") + (out.stdout or "")):
+            # este netaudio no reconoce el adaptador: se repite sin limitarlo a una interfaz
+            NETAUDIO_IFACE_OK = False
+            print(f"[netaudio] no acepta NETAUDIO_INTERFACE={iface}; se usan todas las interfaces")
+            return run_netaudio_cmd(cmd_base, args_variants, timeout)
         msg = (out.stderr or out.stdout).strip().splitlines()
         errors.append(f"[{' '.join(extra)}] código {out.returncode}: " + (" ".join(msg[-3:]) if msg else "sin salida"))
     return None, " | ".join(errors)

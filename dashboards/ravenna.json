@@ -503,7 +503,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "transparent"
           },
           "mappings": [
             {

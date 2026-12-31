@@ -492,7 +492,8 @@
             ]
           },
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "transparent"
           },
           "custom": {
             "fillOpacity": 80,
@@ -717,7 +718,8 @@
             ]
           },
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "transparent"
           },
           "custom": {
             "fillOpacity": 80,

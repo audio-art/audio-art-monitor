@@ -18,7 +18,7 @@ from pathlib import Path
 
 import netifs
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 LABELS = {"grafana": "Grafana (dashboards)", "prometheus": "Prometheus (datos)",
           "dante": "Monitor Dante", "ravenna": "Monitor RAVENNA / AES67", "wireless": "Monitor Wireless"}
 
@@ -337,8 +337,29 @@ class Supervisor:
         p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return p
 
+    def write_dashboards(self, dest):
+        """Copia los dashboards a la carpeta de datos con un botón arriba que dice la versión
+        instalada ("Audio Art Monitor v0.1.4"), para que cada uno sepa qué versión tiene."""
+        dest.mkdir(parents=True, exist_ok=True)
+        for old in dest.glob("*.json"):
+            old.unlink()
+        link = {"title": "%s v%s" % (APP_NAME, VERSION), "type": "link", "icon": "info",
+                "tooltip": "Versión instalada · ver versiones publicadas",
+                "url": "https://github.com/audio-art/public/releases", "targetBlank": True}
+        for f in sorted(dashboards_dir().glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                links = [x for x in d.get("links", []) if not str(x.get("title", "")).startswith(APP_NAME + " v")]
+                d["links"] = [link] + links
+                (dest / f.name).write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+            except (OSError, ValueError) as e:
+                log.warning("dashboard %s: %s", f.name, e)
+                shutil.copy2(f, dest / f.name)
+        return dest
+
     def write_grafana_config(self):
         g = self.data / "grafana"
+        dash = self.write_dashboards(g / "dashboards")
         prov = g / "provisioning"
         for sub in ("datasources", "dashboards", "plugins", "alerting", "notifiers"):
             (prov / sub).mkdir(parents=True, exist_ok=True)
@@ -365,9 +386,9 @@ class Supervisor:
             "    allowUiUpdates: true\n"
             "    updateIntervalSeconds: 30\n"
             "    options:\n"
-            "      path: %s\n" % dashboards_dir().as_posix(), encoding="utf-8")
+            "      path: %s\n" % dash.as_posix(), encoding="utf-8")
         plugins = self.res / "grafana-plugins"
-        home = dashboards_dir() / EDITIONS[EDITION]["home"]
+        home = dash / EDITIONS[EDITION]["home"]
         ini = g / "custom.ini"
         ini.write_text(f"""
 [server]
